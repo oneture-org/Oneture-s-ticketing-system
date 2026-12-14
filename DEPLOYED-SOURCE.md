@@ -33,11 +33,19 @@ that runs on the EC2 host and can use the host's Docker daemon. The agent needs
 Git, Bash, AWS CLI, Docker with Compose, curl, and flock. Restrict the agent to
 trusted release jobs because access to the host Docker daemon is privileged.
 
-Set the job's `ECR_REPOSITORY_URI` to the private repository URI with no tag.
-When both stages use the same EC2 role, that role needs the scoped ECR push
-and pull permissions. Leave `DEPLOY` unchecked to build and publish the first
-image without updating the server. The job archives the published digest in
-`helpdesk-image.txt`. Select `DEPLOY` to deploy that run's image locally.
+The Jenkinsfile uses Poll SCM to check the job's configured branch about every
+two minutes. After pushing this Jenkinsfile for the first time, run the job
+once to register the trigger if polling is not already active. Jenkins builds
+when it sees changes on the configured branch.
+
+Set `HELPDESK_ECR_REPOSITORY_URI` on the agent to the private repository URI
+with no tag. The optional `ECR_REPOSITORY_URI` build parameter overrides it.
+When both stages use the same EC2 role, that role needs scoped ECR push and
+pull access. The job archives the published digest in `helpdesk-image.txt`.
+
+Set `HELPDESK_AUTO_DEPLOY` to `true` on the agent to deploy after every
+successful publish, including on polled runs. With auto deployment disabled,
+use the `DEPLOY` checkbox to deploy a manual run.
 
 The deployment agent needs read access to the base Compose file and write
 access beside it for the release override and lock. Under **Manage Jenkins →
@@ -46,14 +54,16 @@ enter these values for the deployment target:
 
 | Variable | Value |
 | --- | --- |
+| `HELPDESK_ECR_REPOSITORY_URI` | Private ECR repository URI with no tag |
+| `HELPDESK_AUTO_DEPLOY` | `true` to deploy automatically, omit for manual deployment |
 | `HELPDESK_COMPOSE_FILE` | Absolute path to the existing Compose file |
 | `HELPDESK_COMPOSE_PROJECT` | Existing Docker Compose project name |
 | `HELPDESK_SITE` | Frappe site name used with `bench --site` |
 | `HELPDESK_HEALTH_URL` | Reachable URL for the site's `/api/method/ping` endpoint |
 
-All four values are required only when `DEPLOY` is selected. Keep them in
-Jenkins or the deployment environment. Configure mailbox addresses, servers,
-credentials, and routing records in Frappe Desk.
+The Compose file, project, site, and health URL are required when the deployment
+stage runs. Keep them in Jenkins or the deployment environment. Configure mailbox
+addresses, servers, credentials, and routing records in Frappe Desk.
 
 The built Helpdesk UI connects to Socket.IO through `/socket.io` on the same
 origin as the page. Configure that proxy route on the frontend. During local

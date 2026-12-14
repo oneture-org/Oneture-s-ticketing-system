@@ -7,11 +7,15 @@ pipeline {
         timestamps()
     }
 
+    triggers {
+        pollSCM('H/2 * * * *')
+    }
+
     parameters {
         string(name: 'ECR_REPOSITORY_URI', defaultValue: '', trim: true,
-               description: 'Private ECR repository URI, without a tag')
+               description: 'Optional override for the ECR repository URI configured on the agent')
         booleanParam(name: 'DEPLOY', defaultValue: false,
-                     description: 'Update the Helpdesk EC2 stack after publishing the image')
+                     description: 'Deploy after publishing when automatic deployment is disabled')
     }
 
     stages {
@@ -30,7 +34,7 @@ pipeline {
 
         stage('Deploy') {
             when {
-                expression { params.DEPLOY }
+                expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
             }
             steps {
                 sh 'bash deployment/pipeline/deploy.sh "$(cat helpdesk-image.txt)"'

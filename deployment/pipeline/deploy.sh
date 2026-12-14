@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-repository=${ECR_REPOSITORY_URI:?Set ECR_REPOSITORY_URI}
+repository=${ECR_REPOSITORY_URI:-${HELPDESK_ECR_REPOSITORY_URI:?Set HELPDESK_ECR_REPOSITORY_URI on the Jenkins agent}}
 compose_file=${HELPDESK_COMPOSE_FILE:?Set HELPDESK_COMPOSE_FILE to the absolute Compose file path}
 project=${HELPDESK_COMPOSE_PROJECT:?Set HELPDESK_COMPOSE_PROJECT to the existing Compose project}
 site=${HELPDESK_SITE:?Set HELPDESK_SITE to the Frappe site name}

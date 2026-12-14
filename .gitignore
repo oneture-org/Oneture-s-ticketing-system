@@ -48,3 +48,11 @@ desk/stats.html
 e2e/.auth
 playwright-report
 test-results
+
+# Jenkins release artifact
+/helpdesk-image.txt
+
+# Local runtime configuration
+.env
+.env.*
+!.env.example

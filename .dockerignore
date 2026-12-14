@@ -1,0 +1,15 @@
+.git
+**/.git
+frappe-ui
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+helpdesk/public/desk
+helpdesk/public/frontend
+helpdesk/public/app_builds
+helpdesk/www/helpdesk/index.html
+desk/stats.html
+
+helpdesk-image.txt

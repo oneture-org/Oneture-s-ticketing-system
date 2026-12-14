@@ -1,0 +1,66 @@
+# EC2 deployed source snapshot
+
+This checkout is based on the upstream Helpdesk `v16.3.0` release, commit
+`937f42f453c59e0ab4267360a50b687f6d5b3f45`, matching the Helpdesk version running
+on EC2. The Oneture Frappe app source used by the deployed image is under
+`deployment/oneture_email/`.
+
+The live stack on 2026-12-14 reported:
+
+| App | Version | Source in runtime |
+| --- | --- | --- |
+| Frappe | 16.63.0 | Pinned official image below |
+| Helpdesk | 16.3.0 | This checkout at upstream `v16.3.0` |
+| Oneture Email | 0.1.0 | `deployment/oneture_email/` |
+| Telephony | 0.0.1 | Included by the official image; no Oneture changes |
+
+`Dockerfile.deployed` keeps the official image pinned for the Frappe and Telephony
+runtime, replaces Helpdesk with the source in this checkout, and rebuilds the
+Helpdesk frontend. It installs the Oneture app from `deployment/oneture_email/`.
+
+The upstream runtime image is pinned by digest:
+
+`ghcr.io/frappe/helpdesk@sha256:e05c8ed3cae16486d242c8bafba7d1ddeaedf1b57efca8f27c7b95914aa2531c`
+
+No site database, mailbox credentials, customer messages, attachments, or private
+site configuration are included in this source tree.
+
+## Jenkins pipeline
+
+Create a Pipeline from SCM job for the trusted Helpdesk release branch with
+script path `Jenkinsfile`. Use a dedicated Jenkins agent labeled `helpdesk-host`
+that runs on the EC2 host and can use the host's Docker daemon. The agent needs
+Git, Bash, AWS CLI, Docker with Compose, curl, and flock. Restrict the agent to
+trusted release jobs because access to the host Docker daemon is privileged.
+
+Set the job's `ECR_REPOSITORY_URI` to the private repository URI with no tag.
+When both stages use the same EC2 role, that role needs the scoped ECR push
+and pull permissions. Leave `DEPLOY` unchecked to build and publish the first
+image without updating the server. The job archives the published digest in
+`helpdesk-image.txt`. Select `DEPLOY` to deploy that run's image locally.
+
+The deployment agent needs read access to the base Compose file and write
+access beside it for the release override and lock. Under **Manage Jenkins →
+Nodes → your agent → Configure → Node Properties → Environment variables**,
+enter these values for the deployment target:
+
+| Variable | Value |
+| --- | --- |
+| `HELPDESK_COMPOSE_FILE` | Absolute path to the existing Compose file |
+| `HELPDESK_COMPOSE_PROJECT` | Existing Docker Compose project name |
+| `HELPDESK_SITE` | Frappe site name used with `bench --site` |
+| `HELPDESK_HEALTH_URL` | Reachable URL for the site's `/api/method/ping` endpoint |
+
+All four values are required only when `DEPLOY` is selected. Keep them in
+Jenkins or the deployment environment. Configure mailbox addresses, servers,
+credentials, and routing records in Frappe Desk.
+
+The deploy script pulls the image, enables maintenance mode, stops the workers
+and scheduler, and backs up the database. It writes a persistent Compose
+override alongside the base file, reapplies the configurator, runs
+`bench migrate`, then checks HTTP and the app containers. It reuses the
+existing database and site volumes.
+
+For later manual Compose operations, use the base file together with the
+generated `*.release.yml` override. If migration fails, inspect it while the
+site is in maintenance mode. Reverting the image alone won't undo a migration.

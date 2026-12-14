@@ -1,0 +1,23 @@
+FROM ghcr.io/frappe/helpdesk@sha256:e05c8ed3cae16486d242c8bafba7d1ddeaedf1b57efca8f27c7b95914aa2531c
+
+USER frappe
+WORKDIR /home/frappe/frappe-bench
+
+# Remove the prebuilt Helpdesk tree so deleted files and old bundles cannot survive.
+RUN rm -rf apps/helpdesk
+COPY --chown=frappe:frappe LICENSE MANIFEST.in README.md pyproject.toml package.json yarn.lock apps/helpdesk/
+COPY --chown=frappe:frappe helpdesk/ apps/helpdesk/helpdesk/
+COPY --chown=frappe:frappe desk/ apps/helpdesk/desk/
+COPY --chown=frappe:frappe shared/ apps/helpdesk/shared/
+COPY --chown=frappe:frappe studio/ apps/helpdesk/studio/
+COPY --chown=frappe:frappe realtime/ apps/helpdesk/realtime/
+COPY --chown=frappe:frappe deployment/oneture_email/ apps/oneture_email/
+
+RUN env/bin/python -m pip install --no-cache-dir -e apps/helpdesk -e apps/oneture_email \
+    && cd apps/helpdesk \
+    && yarn install --frozen-lockfile --ignore-scripts \
+    && yarn --cwd desk install --frozen-lockfile
+
+RUN CI=1 bench build --production --app helpdesk \
+    && test -s apps/helpdesk/helpdesk/www/helpdesk/index.html \
+    && test -d assets/helpdesk/desk

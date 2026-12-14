@@ -1,0 +1,1 @@
+recursive-include oneture_email *.txt *.json

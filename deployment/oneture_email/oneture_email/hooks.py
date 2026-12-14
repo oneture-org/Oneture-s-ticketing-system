@@ -1,0 +1,31 @@
+app_name = "oneture_email"
+app_title = "Oneture Email"
+app_publisher = "Oneture"
+app_description = "Email workflows on Frappe Helpdesk"
+app_license = "MIT"
+required_apps = ["helpdesk"]
+
+after_install = "oneture_email.install.after_install"
+after_migrate = "oneture_email.install.ensure_schema"
+
+override_doctype_class = {
+    "HD Ticket": "oneture_email.ticket.EmailTicket",
+    "Communication": "oneture_email.mail.EmailCommunication",
+    "Email Account": "oneture_email.mail.EmailAccount",
+}
+
+doc_events = {
+    "Email Queue": {"before_insert": "oneture_email.threading.prepare_thread"},
+    "ToDo": {
+        "after_insert": "oneture_email.notifications.assignment_created",
+        "on_update": "oneture_email.notifications.assignment_updated",
+    },
+    "User": {"after_insert": "oneture_email.install.customer_role"},
+    "Notification Settings": {"validate": "oneture_email.install.assignment_notification_policy"},
+    "Oneture Email Settings": {"validate": "oneture_email.install.validate_settings"},
+}
+
+scheduler_events = {
+    "all": ["oneture_email.notifications.flush_dispatches"],
+    "hourly": ["oneture_email.notifications.sla_warnings"],
+}

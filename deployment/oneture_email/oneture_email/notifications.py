@@ -96,13 +96,7 @@ def render(dispatch_doc, ticket):
         body = f"<p>Ticket status is now <strong>{esc(ticket.status)}</strong>.</p>"
     else:
         body = "<p>There is an update on this ticket.</p>"
-    footer = (
-        "<p>Use <strong>Reply All</strong> to keep the requester and assigned team in the same conversation. "
-        "Reply-To is set to the support mailbox, so a plain Reply is also captured and relayed.</p>"
-        "<p>Reply above the quoted text. Assigned agents can use <strong>#resolved</strong>; "
-        "the requester can use <strong>#close</strong>.</p>"
-    )
-    return header + "<hr>" + body + "<hr>" + footer
+    return header + "<hr>" + body
 
 
 def attachments(dispatch_doc, ticket):

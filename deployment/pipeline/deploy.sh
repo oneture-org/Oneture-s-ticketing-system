@@ -24,6 +24,8 @@ if [[ $image != "$repository@"* || ! ${image#"$repository@"} =~ ^sha256:[a-f0-9]
 fi
 
 release_file="${compose_file%.yml}.release.yml"
+exec 9>"$release_file.lock"
+flock -n 9
 compose=(docker compose -p "$project" -f "$compose_file")
 current=("${compose[@]}")
 if [[ -f $release_file ]]; then
@@ -33,21 +35,116 @@ next=("${compose[@]}" -f "$release_file")
 workers=(queue-short queue-long scheduler)
 services=(backend frontend websocket "${workers[@]}")
 
-exec 9>"$release_file.lock"
-flock -n 9
 export DOCKER_CONFIG
 DOCKER_CONFIG=$(mktemp -d)
 draft=
+previous_release=
+release_existed=0
 maintenance=0
+migration_started=0
 cleanup() {
     local status=$?
-    rm -rf "$DOCKER_CONFIG"
-    if [[ -n $draft ]]; then rm -f "$draft"; fi
-    if (( status != 0 && maintenance == 1 )); then
-        echo 'Deployment stopped during maintenance. Inspect the failure before reopening the site.' >&2
+    local rollback_ok=1
+    local configurator wait_status running healthy service attempt
+    trap - EXIT
+    rm -rf "$DOCKER_CONFIG" || true
+    if [[ -n $draft ]]; then rm -f "$draft" || true; fi
+
+    if (( status != 0 && maintenance == 1 && migration_started == 0 )); then
+        echo 'Failure before migration; restoring the previous release.' >&2
+        if (( release_existed == 1 )); then
+            if [[ -n $previous_release && -f $previous_release ]] && mv -f "$previous_release" "$release_file"; then
+                previous_release=
+            else
+                rollback_ok=0
+            fi
+        elif ! rm -f "$release_file"; then
+            rollback_ok=0
+        fi
+
+        if (( rollback_ok == 1 )); then
+            if ! "${current[@]}" up -d --no-deps --force-recreate configurator; then
+                rollback_ok=0
+            else
+                configurator=$("${current[@]}" ps -aq configurator || true)
+                if [[ -z $configurator ]]; then
+                    rollback_ok=0
+                else
+                    wait_status=$(timeout 120 docker wait "$configurator" 2>/dev/null) || rollback_ok=0
+                    if [[ ${wait_status:-} != 0 ]]; then rollback_ok=0; fi
+                fi
+            fi
+        fi
+
+        if (( rollback_ok == 1 )) && ! "${current[@]}" up -d --no-deps --force-recreate backend; then
+            rollback_ok=0
+        fi
+        if (( rollback_ok == 1 )) && ! "${current[@]}" up -d --no-deps --force-recreate frontend websocket "${workers[@]}"; then
+            rollback_ok=0
+        fi
+        if (( rollback_ok == 1 )); then
+            running=$("${current[@]}" ps --status running --services) || rollback_ok=0
+            for service in "${services[@]}"; do
+                if ! grep -Fxq "$service" <<< "${running:-}"; then rollback_ok=0; fi
+            done
+        fi
+        if (( rollback_ok == 1 )) && ! "${current[@]}" exec -T backend bench --site "$site" mariadb -e 'SELECT 1' >/dev/null; then
+            rollback_ok=0
+        fi
+        if (( rollback_ok == 1 )); then
+            if "${current[@]}" exec -T backend bench --site "$site" set-maintenance-mode off; then
+                maintenance=0
+            else
+                rollback_ok=0
+            fi
+        fi
+        if (( rollback_ok == 1 )); then
+            healthy=0
+            for attempt in {1..15}; do
+                if curl --fail --silent --max-time 5 -H "Host: $site" "$health_url" >/dev/null; then
+                    healthy=1
+                    break
+                fi
+                sleep 2
+            done
+            if (( healthy == 0 )); then
+                rollback_ok=0
+                if "${current[@]}" exec -T backend bench --site "$site" set-maintenance-mode on; then
+                    maintenance=1
+                fi
+            fi
+        fi
+
+        if (( rollback_ok == 1 )); then
+            echo 'Previous release restored and health check passed.' >&2
+        else
+            echo 'Pre-migration rollback did not complete cleanly. The site may remain in maintenance; inspect before reopening it.' >&2
+            if [[ -n $previous_release && -f $previous_release ]]; then
+                echo "Previous release snapshot: $previous_release" >&2
+            fi
+        fi
+    elif (( status != 0 && migration_started == 1 )); then
+        echo 'Migration was started; automatic rollback was not attempted.' >&2
+        if [[ -n $previous_release && -f $previous_release ]]; then
+            echo "Previous release snapshot: $previous_release" >&2
+        fi
+        if (( maintenance == 1 )); then
+            echo 'The site remains in maintenance mode for manual recovery.' >&2
+        fi
     fi
+
+    if [[ -n $previous_release && -f $previous_release ]] && { (( status == 0 )) || (( migration_started == 0 && maintenance == 0 )); }; then
+        rm -f "$previous_release" || true
+    fi
+    exit "$status"
 }
 trap cleanup EXIT
+
+if [[ -f $release_file ]]; then
+    release_existed=1
+    previous_release=$(mktemp "$release_file.previous.XXXXXX")
+    cp -p "$release_file" "$previous_release"
+fi
 
 aws ecr get-login-password --region "$region" |
     docker login --username AWS --password-stdin "${repository%%/*}"
@@ -62,8 +159,8 @@ draft=$(mktemp "$release_file.XXXXXX")
 } > "$draft"
 "${compose[@]}" -f "$draft" config --quiet
 
-"${current[@]}" exec -T backend bench --site "$site" set-maintenance-mode on
 maintenance=1
+"${current[@]}" exec -T backend bench --site "$site" set-maintenance-mode on
 "${current[@]}" stop "${workers[@]}"
 "${current[@]}" exec -T backend bench --site "$site" backup
 
@@ -73,6 +170,7 @@ draft=
 configurator=$("${next[@]}" ps -aq configurator)
 [[ -n $configurator && $(timeout 120 docker wait "$configurator") == 0 ]]
 "${next[@]}" up -d --no-deps backend
+migration_started=1
 "${next[@]}" exec -T backend bench --site "$site" migrate
 "${next[@]}" up -d --no-deps frontend websocket "${workers[@]}"
 "${next[@]}" exec -T backend bench --site "$site" set-maintenance-mode off

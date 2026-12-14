@@ -77,11 +77,17 @@ the public port that proxies `/socket.io`. The image build otherwise uses
 the image is finalized.
 
 The deploy script pulls the image, enables maintenance mode, stops the workers
-and scheduler, and backs up the database. It writes a persistent Compose
-override alongside the base file, reapplies the configurator, runs
-`bench migrate`, then checks HTTP and the app containers. It reuses the
-existing database and site volumes.
+and scheduler, and backs up the database. It saves the previous release
+override, writes the new one alongside the base file, reapplies the configurator,
+and updates the backend before running `bench migrate`. It reuses the existing
+database and site volumes.
 
-For later manual Compose operations, use the base file together with the
-generated `*.release.yml` override. If migration fails, inspect it while the
-site is in maintenance mode. Reverting the image alone won't undo a migration.
+If any step fails before migration starts, the script restores the previous
+release override, recreates the old configurator and services, and clears
+maintenance mode only after the health check passes. If recovery fails, it
+reports the saved release snapshot and does not intentionally reopen an
+unhealthy site. Once migration starts, automatic rollback is not attempted;
+inspect migration failures while the site is in maintenance mode. Recovery for
+restart or health-check failures after migration is not automated yet. Reverting
+the image alone will not undo a migration. For later manual Compose operations,
+use the base file together with the generated `*.release.yml` override.

@@ -109,10 +109,15 @@ Email Account record name as its `account_name` argument. Existing support
 mailbox settings take precedence. Use `refresh.py` for an already installed
 site.
 
-A rollback to the previous app set requires restoring a matching database/site
-configuration and compose image together. Removing only the image while the site
-still lists `oneture_email` will break imports. Preserve a fresh backup of messages
-received since deployment before any database restoration.
+Before `bench migrate` starts, the deploy script restores the previous Compose
+release, recreates the prior services, and reopens the site only after its health
+check passes. It preserves the previous release snapshot if that recovery fails.
+Once migration starts, it does not automatically roll back; it leaves the previous
+release snapshot for manual recovery. Restart and health-check failures after
+migration are not automated yet. A rollback after migration starts needs a
+matching database/site configuration and Compose image. Removing only the image
+while the site still lists `oneture_email` will break imports. Preserve a fresh
+backup of messages received since deployment before any database restoration.
 
 ## Live verification
 

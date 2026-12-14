@@ -1,5 +1,4 @@
 import { io } from "socket.io-client";
-import { socketio_port } from "../../../../sites/common_site_config.json";
 
 // extend window object
 declare global {
@@ -9,13 +8,13 @@ declare global {
 }
 
 export function initSocket() {
-  let host = window.location.hostname;
-  let siteName = window.site_name || host;
-  let port = window.location.port ? `:${socketio_port}` : "";
-  let protocol = port ? "http" : "https";
-  let url = `${protocol}://${host}${port}/${siteName}`;
+  const siteName = window.site_name || window.location.hostname;
+  const url = new URL(`/${siteName}`, window.location.origin);
+  if (import.meta.env.DEV) {
+    url.port = import.meta.env.VITE_SOCKETIO_PORT || "9000";
+  }
 
-  const socket = io(url, {
+  const socket = io(url.toString(), {
     withCredentials: true,
     reconnectionAttempts: 5,
   });

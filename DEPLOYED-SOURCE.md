@@ -55,6 +55,11 @@ All four values are required only when `DEPLOY` is selected. Keep them in
 Jenkins or the deployment environment. Configure mailbox addresses, servers,
 credentials, and routing records in Frappe Desk.
 
+The built Helpdesk UI connects to Socket.IO through `/socket.io` on the same
+origin as the page. Configure that proxy route on the frontend. During local
+Vite development, set `VITE_SOCKETIO_PORT` if the socket server uses a port
+other than `9000`.
+
 The deploy script pulls the image, enables maintenance mode, stops the workers
 and scheduler, and backs up the database. It writes a persistent Compose
 override alongside the base file, reapplies the configurator, runs

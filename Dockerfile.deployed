@@ -18,6 +18,16 @@ RUN env/bin/python -m pip install --no-cache-dir -e apps/helpdesk -e apps/onetur
     && yarn install --frozen-lockfile --ignore-scripts \
     && yarn --cwd desk install --frozen-lockfile
 
-RUN CI=1 bench build --production --app helpdesk \
-    && test -s apps/helpdesk/helpdesk/www/helpdesk/index.html \
-    && test -d assets/helpdesk/desk
+ARG HELPDESK_STUDIO_SOCKET_PORT=9000
+
+# Studio imports socketio_port at compile time. Restore the base config afterward.
+RUN set -eu; \
+    config=sites/common_site_config.json; \
+    saved=$(mktemp); \
+    cp "$config" "$saved"; \
+    trap 'cat "$saved" > "$config"; rm -f "$saved"' EXIT; \
+    bench set-config --global --parse socketio_port "$HELPDESK_STUDIO_SOCKET_PORT"; \
+    CI=1 bench build --production --app helpdesk; \
+    test -s apps/helpdesk/helpdesk/www/helpdesk/index.html; \
+    test -d assets/helpdesk/desk; \
+    test -d assets/helpdesk/app_builds/helpdesk/assets

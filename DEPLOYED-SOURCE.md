@@ -60,6 +60,12 @@ origin as the page. Configure that proxy route on the frontend. During local
 Vite development, set `VITE_SOCKETIO_PORT` if the socket server uses a port
 other than `9000`.
 
+Frappe Studio reads its socket port during compilation. If the public Helpdesk
+URL includes a port, set `HELPDESK_STUDIO_SOCKET_PORT` on the Jenkins agent to
+the public port that proxies `/socket.io`. The image build otherwise uses
+`9000`. The temporary build setting is removed from the Frappe config before
+the image is finalized.
+
 The deploy script pulls the image, enables maintenance mode, stops the workers
 and scheduler, and backs up the database. It writes a persistent Compose
 override alongside the base file, reapplies the configurator, runs

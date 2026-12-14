@@ -8,6 +8,11 @@ if [[ ! $repository =~ ^[0-9]{12}\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com/[a-z0-
 fi
 region=${BASH_REMATCH[1]}
 registry=${repository%%/*}
+studio_socket_port=${HELPDESK_STUDIO_SOCKET_PORT:-9000}
+if [[ ! $studio_socket_port =~ ^[1-9][0-9]{0,4}$ ]] || (( studio_socket_port > 65535 )); then
+    echo 'HELPDESK_STUDIO_SOCKET_PORT must be a port number between 1 and 65535.' >&2
+    exit 1
+fi
 revision=$(git rev-parse HEAD)
 read -r release_id < /proc/sys/kernel/random/uuid
 image="$repository:$revision-$release_id"
@@ -18,6 +23,7 @@ DOCKER_CONFIG=$(mktemp -d)
 trap 'rm -rf "$DOCKER_CONFIG"' EXIT
 
 docker build --file Dockerfile.deployed \
+    --build-arg "HELPDESK_STUDIO_SOCKET_PORT=$studio_socket_port" \
     --label "org.opencontainers.image.revision=$revision" --tag "$image" .
 aws ecr get-login-password --region "$region" |
     docker login --username AWS --password-stdin "$registry"

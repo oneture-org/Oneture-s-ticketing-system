@@ -6,7 +6,7 @@ app_license = "MIT"
 required_apps = ["helpdesk"]
 
 after_install = "oneture_email.install.after_install"
-after_migrate = "oneture_email.install.ensure_schema"
+after_migrate = "oneture_email.scheduler.after_migrate"
 
 override_doctype_class = {
     "HD Ticket": "oneture_email.ticket.EmailTicket",

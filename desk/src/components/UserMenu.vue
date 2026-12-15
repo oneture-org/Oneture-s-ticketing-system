@@ -25,7 +25,7 @@
           "
         >
           <div class="text-base-medium leading-none text-ink-gray-9 truncate">
-            {{ config.brandName || "Helpdesk" }}
+            {{ config.brandName || brand.name }}
           </div>
           <div class="mt-1 text-sm text-ink-gray-7">
             {{ authStore.userName }}
@@ -52,6 +52,7 @@
 <script setup lang="ts">
 import LucideChevronDown from "~icons/lucide/chevron-down";
 import HDLogo from "@/assets/logos/HDLogo.vue";
+import brand from "@/branding";
 import Brand from "../../../studio/helpdesk/components/header/Brand.vue";
 import { useAuthStore } from "@/stores/auth";
 import { useConfigStore } from "@/stores/config";

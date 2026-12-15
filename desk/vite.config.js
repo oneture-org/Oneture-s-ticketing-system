@@ -4,6 +4,7 @@ import vueJsx from "@vitejs/plugin-vue-jsx";
 import path from "path";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+import brand from "../helpdesk/public/branding/brand.json";
 import {
   getLocalFrappeUIDevConfig,
   importFrappeUIPlugin,
@@ -57,11 +58,10 @@ export default defineConfig(async ({ mode }) => {
         },
         manifest: {
           display: "standalone",
-          name: "Frappe Helpdesk",
-          short_name: "Helpdesk",
+          name: brand.name,
+          short_name: brand.name,
           start_url: "/helpdesk",
-          description:
-            "Modern, Streamlined, Free and Open Source Customer Service Software",
+          description: `${brand.name} ticketing`,
           icons: [
             {
               src: "/assets/helpdesk/desk/manifest/manifest-icon-192.maskable.png",

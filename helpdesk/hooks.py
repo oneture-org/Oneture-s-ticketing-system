@@ -1,5 +1,7 @@
+from helpdesk.branding import BRAND as _brand
+
 app_name = "helpdesk"
-app_title = "Helpdesk"
+app_title = _brand["name"]
 app_publisher = "Frappe Technologies"
 app_description = "Customer Service Software"
 app_icon = "octicon octicon-file-directory"
@@ -15,8 +17,8 @@ expose_discovery_source = True
 add_to_apps_screen = [
     {
         "name": "helpdesk",
-        "logo": "/assets/helpdesk/desk/favicon.svg",
-        "title": "Helpdesk",
+        "logo": _brand["icon"],
+        "title": _brand["name"],
         "route": "/helpdesk",
         "has_permission": "helpdesk.api.permission.has_app_permission",
     }

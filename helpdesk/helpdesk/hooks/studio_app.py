@@ -3,6 +3,7 @@ from frappe.utils import escape_html, get_system_timezone
 from frappe.website.utils import get_home_page
 
 from helpdesk.api.config import get_favicon
+from helpdesk.branding import BRAND
 from helpdesk.utils import can_read_knowledge_base, capture_customer_event
 
 
@@ -45,4 +46,4 @@ def escape_for_shell(value: str | None) -> str:
 
 
 def get_brand_name() -> str:
-    return frappe.db.get_single_value("HD Settings", "brand_name") or "Helpdesk"
+    return frappe.db.get_single_value("HD Settings", "brand_name") or BRAND["name"]

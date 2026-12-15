@@ -1,6 +1,7 @@
 import frappe
 from frappe.utils import get_user_date_format, get_user_time_format
 
+from helpdesk.branding import BRAND
 from helpdesk.utils import can_read_knowledge_base, is_agent
 
 # What the knowledge base needs to render for a guest
@@ -50,6 +51,7 @@ def get_config():
 
     settings = frappe.get_cached_doc("HD Settings")
     res.update({field: settings.get(field) for field in fields})
+    res.brand_name = settings.brand_name or BRAND["name"]
     res.date_format = get_user_date_format()
     res.time_format = get_user_time_format()
 
@@ -63,6 +65,7 @@ def get_config():
     res.update(get_footer(settings, is_readable and bool(settings.show_footer)))
 
     res.favicon = get_favicon()
+    res.brand_logo = settings.brand_logo or res.favicon
     return res
 
 
@@ -88,5 +91,5 @@ def get_favicon() -> str:
     return (
         frappe.db.get_single_value("HD Settings", "favicon")
         or frappe.db.get_single_value("Website Settings", "favicon")
-        or "/assets/helpdesk/desk/favicon.svg"
+        or BRAND["icon"]
     )

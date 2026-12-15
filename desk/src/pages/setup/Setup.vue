@@ -8,9 +8,7 @@
     <template #brand>
       <div class="flex items-center gap-2">
         <HDLogo class="size-6 shrink-0 rounded-4" aria-hidden="true" />
-        <span class="text-base font-medium text-ink-gray-9">{{
-          __("Frappe Helpdesk")
-        }}</span>
+        <span class="text-base font-medium text-ink-gray-9">{{ brand }}</span>
       </div>
     </template>
     <template #step="{ step, done, skip, handleBack }">
@@ -35,7 +33,7 @@
         app-name="helpdesk"
         class="mx-auto w-full max-w-md"
         :label="
-          __('Help improve Frappe Helpdesk by sharing anonymous usage data')
+          __('Help improve this app by sharing anonymous usage data')
         "
         :error-message="__('Could not save your choice. Please try again.')"
       />
@@ -74,7 +72,7 @@ const STEP_VIEWS = {
   team: SetupTeamStep,
 };
 
-const { bindStep, finishSetup, handOver, holdEnter, invited, setup, steps } =
+const { bindStep, brand, finishSetup, handOver, holdEnter, invited, setup, steps } =
   provideSetupFlow();
 const telemetry = useTelemetry();
 

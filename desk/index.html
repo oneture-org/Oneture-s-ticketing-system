@@ -1,32 +1,23 @@
 <!DOCTYPE html>
 <html lang="{{ boot.lang or 'en' }}" dir="{{ boot.dir or 'ltr' }}">
   <head>
+    {% set branding = boot.hd_config | default({}) %}
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Helpdesk</title>
+    <title>{{ branding.brand_name | e }}</title>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Frappe Helpdesk" />
+    <meta
+      name="apple-mobile-web-app-title"
+      content="{{ branding.brand_name | e }}"
+    />
     <meta name="apple-mobile-web-app-status-bar-style" content="white" />
 
     <!-- PWA -->
-    <link
-      rel="icon"
-      type="image/png"
-      sizes="196x196"
-      href="/assets/helpdesk/desk/manifest/apple-icon-180.png"
-    />
-
-    <link
-      rel="mask-icon"
-      href="/assets/helpdesk/desk/manifest/manifest-icon-192.maskable.png"
-      color="#FFFFFF"
-    />
-
-    <link
-      rel="apple-touch-icon"
-      href="/assets/helpdesk/desk/manifest/apple-icon-180.png"
-    />
+    {% if branding.favicon %}
+    <link rel="icon" href="{{ branding.favicon | e }}" />
+    <link rel="apple-touch-icon" href="{{ branding.favicon | e }}" />
+    {% endif %}
 
     <link
       rel="apple-touch-startup-image"

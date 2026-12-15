@@ -553,6 +553,8 @@ const visibleTabs = computed(() =>
 
 const { activeTab, changeTabTo } = useActiveTabManager(tabs);
 
+const pageTitle = document.title;
+
 onMounted(() => {
   document.title = props.ticketId;
   // Revisiting a ticket: show the cached conversation immediately and refresh it
@@ -563,7 +565,7 @@ onMounted(() => {
 watch(ticket, (ticket) => ticket.markSeen.reload(), { immediate: true });
 
 onUnmounted(() => {
-  document.title = "Helpdesk";
+  document.title = pageTitle;
 });
 </script>
 <style scoped>

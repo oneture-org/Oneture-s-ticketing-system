@@ -1,4 +1,5 @@
 import { capture } from "@/telemetry";
+import defaultBrand from "@/branding";
 import { __ } from "@/translation";
 import type { SetupFlowResult, StepBack } from "@framework/ui";
 import { useIntervalFn } from "@vueuse/core";
@@ -101,7 +102,7 @@ function createSetupFlow() {
 
   const brand = computed(() => {
     const name = setup.brandName.trim();
-    return name || __("Frappe Helpdesk");
+    return name || defaultBrand.name;
   });
 
   const waited = ref(0);

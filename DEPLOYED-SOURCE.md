@@ -65,6 +65,16 @@ The Compose file, project, site, and health URL are required when the deployment
 stage runs. Keep them in Jenkins or the deployment environment. Configure mailbox
 addresses, servers, credentials, and routing records in Frappe Desk.
 
+Set the workspace brand name, sidebar logo, and browser icon in Helpdesk under
+**Settings → General → Branding**. The Desk reads these values from the site
+when it renders. Keep the configured logo and favicon in the site's persistent
+files so later deployments continue to serve them.
+
+The app launcher and installable web app read their release branding from
+`helpdesk/public/branding/brand.json`. The bundled Oneture icon also supplies
+the fallback for the Helpdesk UI. The icons and iOS startup artwork in
+`desk/public/manifest/` are sized copies of that same Oneture logo.
+
 The built Helpdesk UI connects to Socket.IO through `/socket.io` on the same
 origin as the page. Configure that proxy route on the frontend. During local
 Vite development, set `VITE_SOCKETIO_PORT` if the socket server uses a port

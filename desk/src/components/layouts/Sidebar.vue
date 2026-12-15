@@ -48,7 +48,7 @@
     v-model="showHelpModal"
     v-model:articles="articles"
     appName="helpdesk"
-    title="Frappe Helpdesk"
+    :title="brandName"
     :logo="logo"
     docsLink="https://docs.frappe.io/helpdesk"
     :afterSkip="(step: string) => capture('onboarding_step_skipped_' + step)"
@@ -64,6 +64,7 @@
 
 <script setup lang="ts">
 import HDLogo from "@/assets/logos/HDLogo.vue";
+import brand from "@/branding";
 import {
   ArticleIcon,
   FrappeCloudIcon,
@@ -87,6 +88,7 @@ import {
   showEmailBox,
 } from "@/pages/ticket/modalStates";
 import { useAuthStore } from "@/stores/auth";
+import { useConfigStore } from "@/stores/config";
 import { capture } from "@/telemetry";
 import { CUSTOMER_PORTAL_ROOT } from "@/utils";
 import { call, SidebarItem, toast } from "frappe-ui";
@@ -190,12 +192,12 @@ const profileSettings = computed(() => [
   },
 ]);
 
-const logo = h(
-  HDLogo,
-  {
-    class: "h-12 w-12",
-  },
-  null
+const config = useConfigStore();
+const brandName = computed(() => config.brandName || brand.name);
+const logo = computed(() =>
+  config.brandLogo
+    ? h("img", { src: config.brandLogo, alt: "", class: "h-12 w-12 object-contain" })
+    : h(HDLogo, { class: "h-12 w-12" })
 );
 
 const showOnboardingBanner = computed(() => {
@@ -403,7 +405,7 @@ const articles = ref([
     ],
   },
   {
-    title: __("Frappe Helpdesk Mobile"),
+    title: __("{0} Mobile", [brandName.value]),
     opened: false,
     subArticles: [
       { name: "pwa-installation", title: __("Mobile App Installation") },

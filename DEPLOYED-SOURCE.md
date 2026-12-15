@@ -40,12 +40,23 @@ when it sees changes on the configured branch.
 
 Set `HELPDESK_ECR_REPOSITORY_URI` on the agent to the private repository URI
 with no tag. The optional `ECR_REPOSITORY_URI` build parameter overrides it.
-When both stages use the same EC2 role, that role needs scoped ECR push and
-pull access. The job archives the published digest in `helpdesk-image.txt`.
+The job publishes `ci-<BUILD_NUMBER>` and archives the ECR digest in
+`helpdesk-image.txt`. Use one Jenkins job per repository so its build numbers
+are unique there.
 
 Set `HELPDESK_AUTO_DEPLOY` to `true` on the agent to deploy after every
 successful publish, including on polled runs. With auto deployment disabled,
 use the `DEPLOY` checkbox to deploy a manual run.
+
+Before changing the stack, Jenkins archives the backend's previous image
+reference in `previous-helpdesk-image.txt`. After the deployment and health
+checks pass, Jenkins applies the `release-<BUILD_NUMBER>` tag to the same
+manifest in ECR. It verifies the release digest before removing the CI tag.
+Builds that skip deployment or fail before promotion keep their CI tags.
+For promotion, the agent's ECR role needs `ecr:BatchGetImage`, `ecr:PutImage`,
+and `ecr:BatchDeleteImage` on the repository alongside its existing push and
+pull permissions. If promotion fails after deployment, check the live digest
+and finish tagging it before applying a lifecycle policy that expires its CI tag.
 
 The deployment agent needs read access to the base Compose file and write
 access beside it for the release override and lock. Under **Manage Jenkins →

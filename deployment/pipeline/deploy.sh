@@ -7,6 +7,7 @@ project=${HELPDESK_COMPOSE_PROJECT:?Set HELPDESK_COMPOSE_PROJECT to the existing
 site=${HELPDESK_SITE:?Set HELPDESK_SITE to the Frappe site name}
 health_url=${HELPDESK_HEALTH_URL:?Set HELPDESK_HEALTH_URL to the site health endpoint}
 image=${1:?Provide the published image digest}
+previous_image_file=${2:-}
 
 if [[ $compose_file != /* || ! -f $compose_file ]]; then
     echo 'HELPDESK_COMPOSE_FILE must be the absolute path to an existing Compose file.' >&2
@@ -144,6 +145,18 @@ if [[ -f $release_file ]]; then
     release_existed=1
     previous_release=$(mktemp "$release_file.previous.XXXXXX")
     cp -p "$release_file" "$previous_release"
+fi
+
+if [[ -n $previous_image_file ]]; then
+    previous_backend=$("${current[@]}" ps -q backend)
+    previous_image=$(docker inspect --type container --format '{{.Config.Image}}' "$previous_backend")
+    if [[ ! $previous_image =~ @sha256:[a-f0-9]{64}$ ]]; then
+        previous_id=$(docker inspect --type container --format '{{.Image}}' "$previous_backend")
+        previous_digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$previous_id" |
+            awk -v prefix="$repository@sha256:" 'index($0, prefix) == 1 && !found++ { print }')
+        previous_image=${previous_digest:-$previous_id}
+    fi
+    printf '%s\n' "$previous_image" > "$previous_image_file"
 fi
 
 aws ecr get-login-password --region "$region" |

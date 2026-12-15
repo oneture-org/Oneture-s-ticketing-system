@@ -37,7 +37,24 @@ pipeline {
                 expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
             }
             steps {
-                sh 'bash deployment/pipeline/deploy.sh "$(cat helpdesk-image.txt)"'
+                sh 'rm -f previous-helpdesk-image.txt'
+                sh 'bash deployment/pipeline/deploy.sh "$(cat helpdesk-image.txt)" previous-helpdesk-image.txt'
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'previous-helpdesk-image.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('Promote release') {
+            when {
+                expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
+            }
+            steps {
+                retry(2) {
+                    sh 'bash deployment/pipeline/promote.sh "$(cat helpdesk-image.txt)"'
+                }
             }
         }
     }

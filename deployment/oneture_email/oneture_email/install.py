@@ -178,7 +178,9 @@ def configure(account_name=None):
 
 
 def customer_role(doc, method=None):
-    if doc.user_type == "Website User" and not doc.has_role("HD Customer"):
+    if doc.user_type == "Website User" and not any(
+        row.role == "HD Customer" for row in doc.roles
+    ):
         doc.add_roles("HD Customer")
 
 

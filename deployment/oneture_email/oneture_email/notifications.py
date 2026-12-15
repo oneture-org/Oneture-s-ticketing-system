@@ -96,7 +96,12 @@ def render(dispatch_doc, ticket):
         body = f"<p>Ticket status is now <strong>{esc(ticket.status)}</strong>.</p>"
     else:
         body = "<p>There is an update on this ticket.</p>"
-    return header + "<hr>" + body
+    actions = (
+        "<hr><p><strong>Ticket actions:</strong> The assigned agent can reply "
+        "<code>#resolved</code> when the work is complete. The requester can "
+        "reply <code>#close</code> to close the ticket.</p>"
+    )
+    return header + "<hr>" + body + actions
 
 
 def attachments(dispatch_doc, ticket):

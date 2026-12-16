@@ -107,9 +107,13 @@ def assignment_updated(doc, method=None):
 
 def render(dispatch_doc, ticket):
     esc = lambda value: escape_html(str(value or ""))
+    # Status replies with notes carry the status from when the command ran.
+    status_label = f" | Status: {esc(ticket.status)}"
+    if dispatch_doc.kind == "Status" and dispatch_doc.body:
+        status_label = ""
     header = (
         f"<p><strong>Ticket #{esc(ticket.name)}</strong> — {esc(ticket.subject)}</p>"
-        f"<p>Team: {esc(ticket.agent_group)} | Status: {esc(ticket.status)} | Priority: {esc(ticket.priority)}</p>"
+        f"<p>Team: {esc(ticket.agent_group)}{status_label} | Priority: {esc(ticket.priority)}</p>"
     )
     if dispatch_doc.body:
         body = dispatch_doc.body

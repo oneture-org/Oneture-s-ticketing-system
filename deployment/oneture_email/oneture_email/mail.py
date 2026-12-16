@@ -76,6 +76,31 @@ class EmailInboundMail(CustomInboundMail):
             frappe.db.commit()
             return result
 
+    def _build_communication_doc(self):
+        append_to = self.append_to if self.email_account.use_imap else self.email_account.append_to
+        if append_to == "HD Ticket" and not self.reference_document():
+            if not self.is_organization_sender():
+                # The mailbox cursor still advances. Store no ticket or communication.
+                return None
+        return super()._build_communication_doc()
+
+    def is_organization_sender(self):
+        domain = (frappe.conf.get("oneture_ticket_sender_domain") or "oneture.com").strip().lower()
+        if address(self.from_email).rpartition("@")[2] != domain:
+            return False
+        # Use Google's first authentication result and require the DMARC verdict
+        # and matching From domain in the same result entry.
+        for header in self.mail.get_all("Authentication-Results", []):
+            server, _, results = str(header).partition(";")
+            if server.strip().lower() != "mx.google.com":
+                continue
+            return any(
+                re.match(r"\s*dmarc=pass\b", result, re.I)
+                and re.search(r"\bheader\.from=" + re.escape(domain) + r"(?:\s|$)", result, re.I)
+                for result in results.split(";")
+            )
+        return False
+
     def reference_document(self):
         result = super().reference_document()
         if result:

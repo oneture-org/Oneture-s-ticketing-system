@@ -11,6 +11,9 @@ from oneture_email.config import address, addresses, assigned_users, enabled, is
 from oneture_email.notifications import dispatch
 
 
+EMAIL_COMMAND = re.compile(r"(?im)^\s*#(resolved|close|reopen|assign|team)\b(?:[ \t]+([^\n]*))?")
+
+
 class EmailTicket(HDTicket):
     def before_validate(self):
         self.enforce_closed_state()
@@ -110,7 +113,7 @@ class EmailTicket(HDTicket):
         agents = set(team_users(self.agent_group) + assigned_users(self))
         is_agent = sender in agents or (frappe.db.exists("User", sender) and is_manager(sender))
         body = text_content(communication.content)
-        commands = re.findall(r"(?im)^\s*#(resolved|close|reopen|assign|team)\b(?:[ \t]+([^\n]*))?", body)
+        commands = EMAIL_COMMAND.findall(body)
         actor = "Requester" if sender == requester else "Agent" if is_agent else "Other"
         # One person can submit an HR workflow and also be its only HR assignee.
         # Let explicit commands select that person's authorized role; ordinary
@@ -124,6 +127,7 @@ class EmailTicket(HDTicket):
         if actor == "Agent" and communication.flags.get("in_receive") and not communication.custom_email_authenticated:
             actor = "Other"
         communication.custom_email_actor = actor
+        previous_status = self.status
         rejected = None
         if actor == "Other":
             rejected = "This sender is not the requester or an authorized agent for this ticket. The message was retained for review."
@@ -136,6 +140,20 @@ class EmailTicket(HDTicket):
         elif not first and actor == "Requester":
             if self.status == "Resolved":
                 self.status = self.ticket_reopen_status
+        if (
+            not rejected
+            and self.status != previous_status
+            and len(commands) == 1
+            and commands[0][0].lower() in ("resolved", "close")
+        ):
+            # Save the recipients before the status update can close the assignments.
+            self.flags.email_status_reply = frappe._dict(
+                sender=sender,
+                note=EMAIL_COMMAND.sub(
+                    lambda match: match.group(2) or "", body
+                ).strip(),
+                assignees=assigned_users(self),
+            )
         if actor == "Agent":
             self.first_responded_on = self.first_responded_on or communication.communication_date or now_datetime()
             self.last_agent_response = communication.communication_date or now_datetime()
@@ -144,7 +162,10 @@ class EmailTicket(HDTicket):
         if not self.description:
             self.db_set("description", sanitize_html(communication.content or ""), update_modified=False)
         self.custom_email_initialized = 1
-        self.save(ignore_permissions=True)
+        try:
+            self.save(ignore_permissions=True)
+        finally:
+            self.flags.pop("email_status_reply", None)
         communication.db_set(dict(custom_email_processed=1, custom_email_actor=actor), update_modified=False)
         self.send_incoming_notifications(communication, actor, first, rejected)
         self.flags.email_event = None
@@ -237,11 +258,25 @@ class EmailTicket(HDTicket):
         previous = self.get_doc_before_save()
         if previous and previous.status != self.status:
             actor = address(frappe.session.user)
-            if self.flags.get("email_event"):
+            reply = self.flags.get("email_status_reply")
+            body = None
+            if reply is not None:
+                actor = reply.sender
+                assignees = reply.assignees
+                if reply.note:
+                    note = escape_html(reply.note).replace("\n", "<br>")
+                    body = (
+                        f"<p>Ticket status is now <strong>{escape_html(self.status)}</strong>.</p>"
+                        f"<p><strong>Note from {escape_html(actor)}:</strong><br>{note}</p>"
+                    )
+            else:
+                assignees = assigned_users(self)
+            if reply is None and self.flags.get("email_event"):
                 actor = address(frappe.db.get_value("Communication", self.flags.email_event, "sender")) or actor
             dispatch(
                 self, self.raised_by, "Status", f"status:{self.name}:{self.modified}",
-                cc=[agent for agent in assigned_users(self) if address(agent) != actor],
+                body=body,
+                cc=[agent for agent in assignees if address(agent) != actor],
             )
 
     def schedule_parent_update(self):

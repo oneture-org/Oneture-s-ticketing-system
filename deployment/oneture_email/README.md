@@ -126,8 +126,10 @@ selected team.
 | Mechanism | Behavior to preserve |
 | --- | --- |
 | Mailbox intake | Mailbox lock, UID cursor, intake cutoff, per-message lock, and unique incoming identity prevent duplicate processing. Failed batches remain replayable; intentionally skipped messages still advance a successful batch cursor. |
+| New ticket senders | New tickets from the support mailbox require an exact `oneture.com` From domain and a matching Google DMARC pass. The site config key `oneture_ticket_sender_domain` overrides the domain. Filtered messages create no ticket or Communication. Replies matched to existing tickets keep the existing authorization rules. |
 | Communication | Original body is retained separately; stored content is sanitized and quotes are removed. The workflow runs once even if Frappe later saves attachments or message content. |
 | Ticket state | Recompute `status_category` from the selected HD Ticket Status before native response, resolution, and SLA logic. Native code preserves a populated category. |
+| Status replies | When an authorized `#resolved` or `#close` changes the status, the status email includes any new text from that reply and omits the command token and quoted history. The app captures the assigned recipients before saving the new status. |
 | Dispatch | Unique event/recipient/CC identity prevents duplicates. Ticket and dispatch changes commit before delivery. App retries queue creation; it does not replace Frappe's SMTP retry behavior. |
 | Threading | `threading.py` writes `In-Reply-To` and `References`, preserves MIME body and attachments, and sets `Reply-To` to support. Automatic relays skip addresses already on the incoming message. |
 | Existing Gmail threads | New notifications continue the latest known ticket conversation. Gmail threads from before the first Oneture notification cannot be merged retroactively. |

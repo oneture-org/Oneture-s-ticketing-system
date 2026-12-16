@@ -15,6 +15,7 @@ override_doctype_class = {
 }
 
 doc_events = {
+    "HD Ticket": {"on_trash": "oneture_email.notifications.delete_ticket_dispatches"},
     "Email Queue": {"before_insert": "oneture_email.threading.prepare_thread"},
     "ToDo": {
         "after_insert": "oneture_email.notifications.assignment_created",

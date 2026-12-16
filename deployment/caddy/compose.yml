@@ -1,0 +1,49 @@
+services:
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    container_name: oneture-caddy
+    restart: unless-stopped
+    environment:
+      HELPDESK_PUBLIC_DOMAIN: ${HELPDESK_PUBLIC_DOMAIN:?}
+    labels:
+      com.oneture.caddy.config: ${CADDY_CONFIG_REVISION:?}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - helpdesk
+  public-url:
+    image: ${HELPDESK_IMAGE:?}
+    restart: unless-stopped
+    working_dir: /home/frappe/frappe-bench
+    entrypoint: ["bash", "/opt/oneture/cutover.sh"]
+    depends_on:
+      - caddy
+    environment:
+      HELPDESK_PUBLIC_DOMAIN: ${HELPDESK_PUBLIC_DOMAIN:?}
+      HELPDESK_PUBLIC_IPV4: ${HELPDESK_PUBLIC_IPV4:?}
+      HELPDESK_SITE: ${HELPDESK_SITE:?}
+    volumes:
+      - sites:/home/frappe/frappe-bench/sites
+      - ./cutover.sh:/opt/oneture/cutover.sh:ro
+      - ${HELPDESK_DEPLOY_LOCK:?}:/opt/oneture/deploy.lock:ro
+    networks:
+      - helpdesk
+
+volumes:
+  caddy_data:
+    name: oneture-caddy-data
+  caddy_config:
+    name: oneture-caddy-config
+  sites:
+    external: true
+    name: ${HELPDESK_SITES_VOLUME:?}
+
+networks:
+  helpdesk:
+    external: true
+    name: ${HELPDESK_COMPOSE_PROJECT:?}_default

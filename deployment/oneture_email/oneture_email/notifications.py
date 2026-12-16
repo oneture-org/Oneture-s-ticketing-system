@@ -1,6 +1,7 @@
 import hashlib
 
 import frappe
+from frappe import _
 from redis.exceptions import LockError
 from frappe.utils import add_to_date, escape_html, now_datetime
 
@@ -27,6 +28,9 @@ def dispatch(ticket, recipient, kind, event, communication=None, body=None, cc=N
         return
     cc = cc_participants(cc, recipient)
     key = hashlib.sha256(f"{event}:{recipient}:{','.join(sorted(cc))}".encode()).hexdigest()[:40]
+    # Serialize dispatch creation with Frappe's ticket deletion.
+    if not frappe.db.get_value("HD Ticket", ticket.name, "name", for_update=True):
+        return
     if frappe.db.exists("Oneture Email Dispatch", key):
         return
     frappe.get_doc(dict(
@@ -36,6 +40,33 @@ def dispatch(ticket, recipient, kind, event, communication=None, body=None, cc=N
         subject=f"[#{ticket.name}] {ticket.subject}",
     )).insert(ignore_permissions=True, set_name=key)
     frappe.enqueue("oneture_email.notifications.flush_dispatches", enqueue_after_commit=True)
+
+
+def delete_ticket_dispatches(ticket, method=None):
+    """Remove internal dispatch records as part of the ticket deletion."""
+    dispatches = frappe.qb.get_query(
+        "Oneture Email Dispatch",
+        filters={"ticket": ticket.name},
+        fields=["name", "email_queue"],
+        order_by="name",
+        for_update=True,
+    ).run(as_dict=True)
+    for dispatch in dispatches:
+        if not dispatch.email_queue:
+            continue
+        status = frappe.db.get_value(
+            "Email Queue", dispatch.email_queue, "status", for_update=True
+        )
+        if status is not None and status != "Sent":
+            frappe.throw(
+                _("Cannot delete ticket {0} while Email Queue entry {1} is {2}. Review the email queue and try again.").format(
+                    ticket.name, dispatch.email_queue, _(status)
+                )
+            )
+    if dispatches:
+        frappe.db.delete(
+            "Oneture Email Dispatch", {"name": ["in", [row.name for row in dispatches]]}
+        )
 
 
 def redundant_parent_assignment(ticket, recipient):
@@ -137,7 +168,11 @@ def flush_dispatches_locked():
                 continue
             try:
                 frappe.db.savepoint("dispatch")
-                doc = frappe.get_doc("Oneture Email Dispatch", row.name, for_update=True)
+                try:
+                    doc = frappe.get_doc("Oneture Email Dispatch", row.name, for_update=True)
+                except frappe.DoesNotExistError:
+                    # The ticket was deleted after this batch selected its rows.
+                    continue
                 if doc.state not in ("Pending", "Error"):
                     continue
                 if not frappe.db.exists("HD Ticket", doc.ticket):

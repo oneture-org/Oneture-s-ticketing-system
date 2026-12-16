@@ -1,28 +1,47 @@
-# Helpdesk domain deployment
+# Caddy on EC2
 
-Jenkins deploys Caddy after a healthy Helpdesk release has been promoted. It
-validates the repository's Caddyfile, copies the deployment files beside the
-existing Helpdesk Compose file, and starts the separate Caddy Compose project.
-Caddy stays running during later Helpdesk deployments. Its certificate storage
-uses the persistent `oneture-caddy-data` volume.
+Caddy runs as an independent Docker Compose project on EC2. Jenkins application
+deployments do not install, restart, or reconfigure it. The server-side files in
+`~/oneture-caddy` are the active configuration. Certificate state is kept in
+the persistent `oneture-caddy-data` volume.
 
-Caddy connects over the existing Helpdesk network. The domain must resolve to
-the existing Frappe site on the frontend. On the current installation,
-`ticketing.oneture.com` is already an alias for the site in the shared sites
-volume. New hosts must provision that alias before cutover.
+## Initial setup
 
-Enable inbound TCP 80 and 443 in AWS and run the Jenkins deployment before
-publishing the DNS record. The defaults are `ticketing.oneture.com` and
-`3.108.172.161`. Set `HELPDESK_PUBLIC_DOMAIN` or `HELPDESK_PUBLIC_IPV4` on
-the agent to override them. Once Jenkins succeeds, publish the A record for the
-domain to the EC2 Elastic IPv4 address.
+Copy the Compose file and Caddyfile to EC2, then start Caddy:
 
-The `public-url` service waits for matching DNS, a trusted Caddy certificate,
-and a successful Frappe ping before setting `host_name` on the site. It uses
-the same lock as the Helpdesk deploy to avoid changing site configuration
-during maintenance. Jenkins does not wait for DNS or certificate issuance.
+```sh
+ssh -i /home/keerthan/Downloads/internal-ticketing-system.pem ec2-user@3.108.172.161 'mkdir -p ~/oneture-caddy'
+scp -i /home/keerthan/Downloads/internal-ticketing-system.pem deployment/caddy/Caddyfile deployment/caddy/compose.yml ec2-user@3.108.172.161:oneture-caddy/
+ssh -i /home/keerthan/Downloads/internal-ticketing-system.pem ec2-user@3.108.172.161
+docker pull caddy:2-alpine
+docker compose -p oneture-caddy -f ~/oneture-caddy/compose.yml up -d
+```
 
-Keep the Jenkins deploy health check on the private frontend endpoint. After
-DNS propagates, verify the public site and a newly generated invite link. Check
-`docker logs oneture-caddy` for certificate issues and
-`docker logs oneture-caddy-public-url-1` for the public URL update.
+The Compose project joins the existing `helpdesk_prod_setup_default` network
+and proxies `ticketing.oneture.com` to the Helpdesk frontend. Allow inbound TCP
+80 and 443 in the EC2 security group. Caddy can start before DNS is created and
+will obtain its certificate after `ticketing.oneture.com` resolves to the
+Elastic IP.
+
+## Adding or changing a domain
+
+Create the domain's A record pointing to the EC2 Elastic IP. Add a Caddy site
+block to the server-side `~/oneture-caddy/Caddyfile` for each hostname and its
+upstream. Validate and reload without restarting Caddy:
+
+```sh
+docker exec oneture-caddy caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+docker exec oneture-caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+```
+
+After HTTPS works, set the Helpdesk public URL if its hostname changed:
+
+```sh
+docker exec helpdesk_prod_setup-backend-1 bench --site 35.154.149.177.nip.io set-config host_name https://ticketing.oneture.com
+```
+
+For a new Helpdesk hostname, add a symlink under the shared Frappe `sites`
+directory pointing at `35.154.149.177.nip.io` before routing traffic to it.
+Keep existing Caddy host blocks if old email links must continue to work.
+
+Keep Jenkins behind access controls. Do not expose its backend port publicly.

@@ -26,7 +26,7 @@ fi
 
 release_file="${compose_file%.yml}.release.yml"
 exec 9>"$release_file.lock"
-flock -n 9
+flock -w 30 9
 compose=(docker compose -p "$project" -f "$compose_file")
 current=("${compose[@]}")
 if [[ -f $release_file ]]; then

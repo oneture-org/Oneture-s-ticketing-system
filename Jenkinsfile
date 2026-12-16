@@ -57,5 +57,14 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy Caddy') {
+            when {
+                expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
+            }
+            steps {
+                sh 'bash deployment/caddy/deploy.sh "$(cat helpdesk-image.txt)"'
+            }
+        }
     }
 }

@@ -1,299 +1,193 @@
-# Oneture Helpdesk email configuration
+# Oneture Email app
 
-This extension runs on the existing Frappe Helpdesk site. Its source is isolated
-under this directory; it does not patch Frappe, Helpdesk, or telephony files.
-Configuration is stored in Frappe DocTypes.
+`oneture_email` adds email intake, sender policy, ticket commands, employee
+workflows, and threaded notifications to Frappe Helpdesk. Frappe remains in
+charge of mailbox transport, ticket records, the Email Queue, and SMTP delivery.
 
-## Operator configuration
+## Architecture
 
-Open **Oneture Email Settings** in Desk (`/app/oneture-email-settings`). System
-Managers can change the support mailbox, intake start date, fallback team, default
-type and priority, requester acknowledgement, SLA warning window, routing rules,
-and departmental task templates.
+![Oneture Email architecture](../../docs/diagrams/oneture-email-architecture.png)
 
-For normal tickets, the first eligible active Helpdesk agent in CC is the intended
-assignee; the ticket is assigned directly to that user and its team is taken from
-the user's HD Team membership. This takes precedence over ticket-type and recipient
-routes. Onboarding, offboarding, and absconding retain their configured departmental
-routes. If no eligible agent is CC'd, routing checks a ticket-type rule, then a
-recipient-address rule, then the fallback team. Team users and assignment rotation
-remain available through the native HD Team and linked Assignment Rule for tickets
-without a preferred CC assignee. Keep the legacy duplicate Round Robin rules and
-status Server Scripts disabled.
+[Open the editable Excalidraw source](../../docs/diagrams/oneture-email-architecture.excalidraw).
 
-Configure the mailbox address, inbound and outbound servers, and authentication in
-Frappe's **Email Account**. Select that record as the support mailbox in
-**Oneture Email Settings**. The support mailbox goes in the To field, and the
-intended agent goes in CC.
+The diagram follows an email from the support mailbox through Frappe and the
+Oneture hooks, then through ticket policy, workflow creation, and the outbound
+dispatch and threading path.
 
-After migration, `scheduler.py` configures Frappe's native mailbox pull for every
-two minutes and its native Email Queue flush for every minute. The extension also
-flushes its notification dispatches every minute and enqueues a flush after new
-dispatch records commit. Keep the native Email Queue enabled; it owns SMTP delivery
-and SMTP retries.
-
-## Email commands and authorization
-
-Put at most one command at the start of a line in the newly written reply.
-Commands in quoted history are removed before parsing.
-
-| Command | Who can use it | Effect |
-| --- | --- | --- |
-| `#resolved` | Ticket team, current assignee, or manager | Resolves the ticket when no departmental task is pending. |
-| `#close` | Requester or manager | Closes the ticket when no departmental task is pending. |
-| `#reopen` | Requester, authorized agent, or manager | Reopens a Resolved ticket. |
-| `#assign agent@example.com` | Authorized agent | Assigns an agent on the current team. |
-| `#team IT` | Authorized agent | Moves the ticket to an enabled team. |
-
-Requester identity is matched against the ticket's `raised_by` address. Agent
-identity comes from the ticket team, current assignment, or manager role. Incoming
-commands require mailbox authentication even when the sender is the requester.
-For agents, the current trust check accepts Google's `mx.google.com` DMARC pass
-for the sender domain. Narrow authenticated self-mail checks cover replies sent
-through the support mailbox. A different mail provider needs a reviewed trust
-adapter before its headers can authorize agent actions. A sender who is neither
-the requester nor an authorized agent is retained on the ticket as rejected and
-receives an explanatory notification.
-
-If the requester is also an agent, an ordinary reply is treated as a requester
-reply. A single explicit `#resolved`, `#assign`, or `#team` command selects their
-agent role; `#close` remains a requester action.
-
-Closed tickets cannot move to another status through email, UI, or API saves,
-including manager actions. Later replies remain recorded; start a new ticket for
-new work. Legacy ticket status Server Scripts remain disabled: the custom email
-controller is the sole owner of email status transitions.
-
-The `reopen_closed_tickets` field still exists in **Oneture Email Settings**, but
-the current controller does not read it: Closed tickets remain final through email,
-UI, and API saves. Do not rely on that setting to reopen a Closed ticket.
-
-## Settings and routing
-
-| Setting | How the runtime uses it |
-| --- | --- |
-| Enabled | Turns the Oneture email behavior on for the selected support account. |
-| Support mailbox | The Email Account record whose incoming and outgoing mail use this workflow. |
-| Accept new email from | Ignores older messages during intake; existing tickets are unaffected. |
-| Fallback team, default type, default priority | Values used when a request has no stronger routing match or ticket type. |
-| Acknowledge new requests | Sends one threaded acknowledgement to the requester and copies the assigned agents/team. |
-| SLA warning window | Hourly job window for warning dispatches before ticket SLA deadlines. |
-| Routing rules | Optional ticket-type or recipient-address match, with team and optional preferred agent. |
-| Departmental workflow tasks | Per-workflow team/type/subject rules, optional body-field condition, included field keywords, and attachment-sharing choice. |
-
-Routing for an ordinary email ticket is: first eligible active agent in CC, exact
-ticket-type rule, recipient-address rule, then fallback team. An onboarding,
-offboarding, or absconding request skips the CC-assignee shortcut and uses its
-departmental rules. When no type is set, the longest enabled ticket-type name
-found in the subject is selected before routing.
-
-Email body field extraction is deliberately allowlisted. `config.py` maps known
-labels (for example `Employee Code`, `Joining Date`, `Last Working Day`, and
-`AWS Region`) to existing ticket fields; arbitrary labels do not create fields.
-Workflow task templates can include selected values using comma-separated field
-keywords. Attachment copying is opt-in for each task. Settings validation requires
-each route to have a ticket type or recipient address, rejects duplicate route
-keys, requires preferred agents to belong to the selected team, and requires both
-the key and value for a conditional workflow task.
-
-## Requester flow: one Gmail thread
-
-The extension keeps Frappe's mailbox receiver, parser, Communications, ticket
-DocType, Email Queue, scheduler, and workers, and replaces selected controller
-classes through Frappe hooks. This diagram shows the requester-facing flow.
+### Requester view
 
 ![Gmail ticket user flow](../../docs/diagrams/oneture-email-user-flow.png)
 
-[Open the editable Excalidraw source](../../docs/diagrams/oneture-email-user-flow.excalidraw).
+[Open the editable requester-flow source](../../docs/diagrams/oneture-email-user-flow.excalidraw).
 
-### Threading details
+## Ownership and cadence
 
-Incoming messages are linked using Frappe's normal email references first, then
-the `[#TICKET]` subject token format, such as `[#HD-00042]`. For app-generated
-outgoing mail, `threading.py` writes `In-Reply-To` and `References` headers while
-preserving the MIME body and attachments. `Reply-To` points to the support
-mailbox. Gmail threads that existed before this app sent its first notification
-cannot be merged retroactively.
-
-## Code map and hook entry points
-
-| File | Responsibility |
+| Frappe owns | Oneture Email owns |
 | --- | --- |
-| `oneture_email/hooks.py` | Registers class overrides, document events, and scheduler jobs. Start here to see where Frappe calls the extension. |
-| `oneture_email/mail.py` | Support mailbox polling, UID cursor, intake cutoff, duplicate guard, ticket matching, sender authentication, and email body cleanup. |
-| `oneture_email/ticket.py` | Ticket defaults, routing hooks, sender role, command authorization, status changes, response times, and notification selection. |
-| `oneture_email/config.py` | Settings access, email parsing helpers, known body-field aliases, and routing precedence. |
-| `oneture_email/workflows.py` | Onboarding/offboarding/absconding child creation and parent status updates. |
-| `oneture_email/notifications.py` | Idempotent dispatch creation, assignment events, retry processing, Email Queue submission, and SLA warnings. |
-| `oneture_email/threading.py` | Reply ancestry and safe top-level MIME header updates for generated messages. |
-| `oneture_email/install.py` | Settings/dispatch DocTypes, custom fields, settings validation, and initial configuration. |
-| `oneture_email/scheduler.py` | Post-migration native Email Account and Email Queue schedule adjustments. |
-| `oneture_email/operations.py` | Restricted bench-only mailbox probes and repair utilities; no HTTP endpoints. |
+| Email Account transport, MIME parsing, Communication, HD Ticket, ToDo, SLA, Email Queue, SMTP retries | Email identity and authorization, email routing, commands, HR workflows, idempotent dispatch records, reply headers |
 
-Frappe calls into the extension through `override_doctype_class` for `HD Ticket`,
-`Communication`, and `Email Account`; document events for ticket deletion,
-Email Queue threading, assignment, and settings; and the scheduler entries in
-`hooks.py`. Keep changes in this app rather than patching upstream Frappe or
-Helpdesk email source.
+| Job | Schedule | Owner |
+| --- | --- | --- |
+| Support mailbox pull | Every 2 minutes (`*/2 * * * *`) | Native Frappe job; interval set after migration by `scheduler.py` |
+| Oneture dispatch flush | Every minute and after a dispatch commit | `notifications.flush_dispatches` |
+| Frappe Email Queue flush | Every minute | Native Frappe job; interval set after migration |
+| SLA warning scan | Hourly | `notifications.sla_warnings` |
 
-## Processing and recovery
+Keep the support Email Account enabled for inbound and outbound mail and selected
+in **Oneture Email Settings**. New requests go to the support address in `To`;
+CC the intended agent or department.
 
-The native email receiver, parser, Communication, ticket, ToDo, SLA, and Email Queue
-are retained. The app overrides their email integration at documented class hooks.
+## Settings
 
-Start with `hooks.py` to see where Frappe calls the app. `mail.py` receives and
-prepares messages. `ticket.py` identifies the sender's role, applies commands
-and reply rules, saves the ticket, and chooses notifications. `notifications.py`
-hands those notifications to Frappe's Email Queue, and `threading.py` sets their
-reply headers.
+Manage these values in **Oneture Email Settings** (`/app/oneture-email-settings`):
 
-* Message processing uses a per-message lock, a fresh transaction, and a unique
-  incoming message identity. Reprocessing a committed message returns its record.
-* Each message's workflow runs once; later native attachment/content saves do not
-  reopen or resolve the ticket again. The original body is retained separately.
-* Quotes are removed on every incoming save, not only Before Insert. Commands are
-  read from new content rather than quoted history.
-* The ticket controller recalculates `status_category` from the selected HD Ticket
-  Status before native response, resolution, and SLA calculations. Do not remove
-  this step as a redundant assignment: native code preserves an existing category.
-* Assignment and reply notifications have persistent unique dispatch identities.
-  Ticket/dispatch changes commit before mail delivery. The native queue owns SMTP
-  retries; dispatch retries only failures in queue creation.
-* App notifications keep one shared ticket conversation, with assigned agents
-  copied on acknowledgments and relevant requester/agent relays. New ticket
-  acknowledgment replaces the redundant initial assignment email. A queue
-  before-insert hook writes standard In-Reply-To and References headers while
-  preserving the encoded body and attachments. Reply-To points to support, so the
-  app can capture and relay a plain Reply. Automatic relays skip direct recipients
-  to prevent duplicate delivery. Pending queue IDs keep adjacent notifications
-  connected before SMTP runs. Retries retain their original Message-ID and ancestry.
-  Existing Gmail threads cannot be retroactively merged; new messages continue the
-  latest known ticket conversation.
-* A per-mailbox cursor advances after a successful batch, including intentionally
-  skipped self-mail and parked machine mail. Failed batches remain replayable.
-* Oneture Email Dispatch (`/app/oneture-email-dispatch`) links each event to its
-  Email Queue record. `Queued` means handed to Frappe, not delivered. Inspect the
-  linked queue status and errors. Sending/uncertain SMTP outcomes need review
-  before manual retry to avoid duplicate delivery.
-* Ticket deletion removes its internal dispatch records in the same database
-  transaction. A linked Email Queue entry that still exists must be marked
-  `Sent` before deletion can proceed. Sent emails remain in Email Queue history.
-* Pending/Error dispatches retry through the scheduler. A permanently invalid
-  incoming email is retained by native Unhandled Email and reported in Error Log.
-
-### Operational checks
-
-| Symptom | Check |
+| Setting | Effect |
 | --- | --- |
-| New mail is not becoming a ticket | Check the selected Email Account's IMAP connection, `Oneture Email Settings.enabled`, `intake_from`, the mailbox pull Scheduled Job Type, and Frappe Error Log / Unhandled Email. The per-account UID cursor is stored in the hidden `custom_email_last_uid` field. |
-| An agent's reply or command is rejected | Check that the sender is on the ticket team, is assigned, or is a manager; then inspect the incoming message's trusted Gmail `Authentication-Results` header. A different provider is not trusted by default. |
-| A notification is missing | Open **Oneture Email Dispatch** and follow its Email Queue link. `Queued` means Frappe accepted the job, not that SMTP delivered it. Review queue status and error before retrying. |
-| Duplicate notifications are suspected | Compare the dispatch event identity and linked Email Queue record. Dispatch creation is idempotent; a Sent/uncertain SMTP outcome needs review before any manual resend. |
-| Email conversation lost threading | Check the newest generated Email Queue message's `In-Reply-To`, `References`, and `Message-ID`. Existing Gmail threads cannot be retroactively joined. |
-| Oneture hooks appear inactive after an image rebuild | Recreate the `configurator` service with `compose up`, then verify `oneture_email` is present in `sites/apps.txt` and the Email Account controller is `oneture_email.mail.EmailAccount`. |
+| `support_account`, `enabled` | Select the mailbox and turn the extension on. |
+| `intake_from` | Ignore older messages during intake; existing tickets remain. |
+| `fallback_team`, `default_ticket_type`, `default_priority` | Defaults after stronger routing matches fail. |
+| `acknowledge_new_tickets` | Send one threaded acknowledgement to the requester and copy the team. |
+| `sla_warning_hours` | Set the hourly SLA warning window. |
+| `routes` | Ticket type or recipient address → team and optional preferred agent. |
+| `workflow_tasks` | Workflow → team/type/subject, condition, selected fields, attachment sharing. |
 
-The native Email Account poll is configured to `*/2 * * * *`; both native queue
-flush and Oneture dispatch flush run every minute. Verify the Scheduled Job Type
-records after migrations if those timings appear stale.
+Settings validation rejects empty/duplicate routes, preferred agents outside the
+selected team, duplicate task keys, and conditions missing either key or value.
+
+## Identity, trust, and commands
+
+| Sender | Ticket role |
+| --- | --- |
+| Address matches `raised_by` | Requester |
+| Member of ticket team, current assignee, or manager | Agent |
+| Neither requester nor authorized agent | Message stays on the ticket as rejected; an explanation is sent |
+
+Incoming commands require `custom_email_authenticated`, even for the requester.
+The trust check accepts Google's `mx.google.com` DMARC pass for the sender domain.
+Narrow checks cover authenticated replies from the support mailbox. Other mail
+providers need an explicit trust adapter before their commands are authorized.
+An ordinary requester reply is matched by address and does not need to contain a
+command.
+
+Put at most one command at the start of a new line in the newly written reply.
+Quoted history is stripped before command parsing.
+
+| Command | Who can use it | Result |
+| --- | --- | --- |
+| `#resolved` | Ticket team, assignee, or manager | Resolves the ticket if no child task is pending |
+| `#close` | Requester or manager | Closes the ticket if no child task is pending |
+| `#reopen` | Requester or authorized agent | Reopens a Resolved ticket |
+| `#assign agent@example.com` | Authorized agent | Assigns within the current team |
+| `#team IT` | Authorized agent | Moves the ticket to an enabled team |
+
+If the requester is also an agent, plain replies remain requester replies. A
+single `#resolved`, `#assign`, or `#team` command selects their agent role;
+`#close` remains a requester action. Closed tickets are final through email, UI,
+and API saves. The `reopen_closed_tickets` settings field remains in the schema
+but is not read by the controller.
+
+## Routing and email fields
+
+For a normal request, routing follows this order:
+
+1. First eligible active Helpdesk agent in CC; their team becomes the ticket team.
+2. Exact ticket-type route.
+3. Recipient-address route.
+4. Fallback team.
+
+Onboarding, offboarding, and absconding bypass the CC-assignee shortcut and use
+their departmental task rules. If no ticket type is set, the longest enabled
+ticket-type name found in the subject is selected.
+
+Keep legacy duplicate Round Robin rules and ticket-status Server Scripts disabled.
+The Oneture ticket controller owns email status transitions.
+
+`config.py` maps an allowlist of body labels to existing ticket fields, including
+`Employee Code`, `Joining Date`, `Last Working Day`, and `AWS Region`. Arbitrary
+email labels do not create fields. Route validation requires a type or recipient,
+rejects duplicate route keys, and requires a preferred agent to belong to the
+selected team.
 
 ## Departmental workflows
 
-The workflow kind is inferred from the subject or ticket type. Only a new,
-authenticated requester message from an HR or HROps team member starts an
-onboarding, offboarding, or absconding workflow. The parent remains the requester's
-main ticket; each configured task becomes a linked native child ticket with its
-own email thread. Each task has a unique identity derived from parent, workflow,
-and task key, so a retried workflow does not create duplicate children.
+- Workflow kind comes from the subject or ticket type. A new authenticated
+  requester message from an HR or HROps team member starts the workflow.
+- Configured tasks choose a team, ticket type, subject, optional field condition,
+  field keywords, and whether parent attachments are copied.
+- A unique parent + workflow + task key makes child creation repeatable without
+  duplicates. Each child has its own ticket and email thread.
+- The parent resolves after every child reaches the Resolved status category.
+  A reopened child reopens the parent; a pending child blocks parent close/resolve.
+- The requester gets a workflow summary. Duplicate parent assignment email is
+  suppressed for HR/HROps requesters; child assignments still notify their teams.
 
-Settings contains task types, teams, subject labels, field inclusion keywords,
-conditions such as `laptop required: yes`, and attachment sharing. Parent attachments
-are not automatically distributed to every department; sharing is opt-in per task.
-The requester gets a workflow summary. Departmental replies use their own threads.
-When all child tickets have the Resolved status category, the parent becomes
-Resolved and the requester can close it. If a child later becomes unresolved,
-the parent is reopened to its configured reopen status. A pending child prevents
-manual parent resolution and closure.
+## Delivery and reliability
 
-## Deployment and rollback
+| Mechanism | Behavior to preserve |
+| --- | --- |
+| Mailbox intake | Mailbox lock, UID cursor, intake cutoff, per-message lock, and unique incoming identity prevent duplicate processing. Failed batches remain replayable; intentionally skipped messages still advance a successful batch cursor. |
+| Communication | Original body is retained separately; stored content is sanitized and quotes are removed. The workflow runs once even if Frappe later saves attachments or message content. |
+| Ticket state | Recompute `status_category` from the selected HD Ticket Status before native response, resolution, and SLA logic. Native code preserves a populated category. |
+| Dispatch | Unique event/recipient/CC identity prevents duplicates. Ticket and dispatch changes commit before delivery. App retries queue creation; it does not replace Frappe's SMTP retry behavior. |
+| Threading | `threading.py` writes `In-Reply-To` and `References`, preserves MIME body and attachments, and sets `Reply-To` to support. Automatic relays skip addresses already on the incoming message. |
+| Existing Gmail threads | New notifications continue the latest known ticket conversation. Gmail threads from before the first Oneture notification cannot be merged retroactively. |
+| Queue status | `Queued` means Frappe accepted the job, not that it was delivered. Review the linked Email Queue status and errors before retrying an uncertain SMTP outcome. |
+| Ticket deletion | Dispatch rows are removed in the ticket transaction. If a linked Email Queue row still exists, it must be `Sent`; sent queue history is retained. |
 
-See [Jenkins pipeline](../../DEPLOYED-SOURCE.md#jenkins-pipeline) for image
-builds and site updates. Keep all Python-serving containers on the same image.
+## Code map
 
-The regular Jenkins release builds the complete Helpdesk v16 image with the root
-[`Dockerfile.deployed`](../../Dockerfile.deployed), including this app. The
-`deployment/oneture_email/Dockerfile` builds a separate extension-only image from
-the pinned upstream Helpdesk base. The adjacent `deploy.py` and `refresh.py` are
-manual install/refresh paths for an existing stack. Treat those as an alternative
-to the Jenkins release path: they edit or recreate Compose services differently,
-so do not run them against a Jenkins-managed release without first reviewing the
-active Compose files and image references.
+| File | Responsibility |
+| --- | --- |
+| `oneture_email/hooks.py` | Class overrides, document events, scheduler hooks |
+| `oneture_email/mail.py` | Mailbox polling, UID cursor, message lock/dedup, ticket matching, sender authentication |
+| `oneture_email/config.py` | Settings, email cleanup, body-field aliases, routing |
+| `oneture_email/ticket.py` | Defaults, actor role, command policy, status/response times, notification events |
+| `oneture_email/workflows.py` | HR/HROps child tickets and parent status synchronization |
+| `oneture_email/notifications.py` | Dispatch identity, notification types, retry, Email Queue submission, SLA warnings |
+| `oneture_email/threading.py` | Outgoing reply ancestry and MIME header updates |
+| `oneture_email/install.py` | Settings and dispatch DocTypes, custom fields, validation, initial setup |
+| `oneture_email/scheduler.py` | Native mailbox and Email Queue schedule adjustments |
+| `oneture_email/operations.py` | Restricted bench-only probes and repairs; no HTTP endpoints |
 
-The manual helpers `deploy.py` and `refresh.py` also read
-`HELPDESK_COMPOSE_FILE`, `HELPDESK_COMPOSE_PROJECT`, and `HELPDESK_SITE` from
-the environment. `deploy.py` additionally needs `HELPDESK_IMAGE` and is for
-initial setup. Configure the default incoming Email Account before using it.
-If initializing by hand, `oneture_email.install.configure` can take the
-Email Account record name as its `account_name` argument. Existing support
-mailbox settings take precedence. Use `refresh.py` for an already installed
-site.
+Start at `hooks.py` to see how Frappe calls the app. Keep these changes in
+`oneture_email`; do not patch upstream Frappe or Helpdesk email source.
 
-Before `bench migrate` starts, the deploy script restores the previous Compose
-release, recreates the prior services, and reopens the site only after its health
-check passes. It preserves the previous release snapshot if that recovery fails.
-Once migration starts, it does not automatically roll back; it leaves the previous
-release snapshot for manual recovery. Restart and health-check failures after
-migration are not automated yet. A rollback after migration starts needs a
-matching database/site configuration and Compose image. Removing only the image
-while the site still lists `oneture_email` will break imports. Preserve a fresh
-backup of messages received since deployment before any database restoration.
+## Operator checks
 
-## Live verification
+| Symptom | Check first |
+| --- | --- |
+| New mail does not create a ticket | Email Account IMAP, `Oneture Email Settings.enabled`, `intake_from`, mailbox pull Scheduled Job Type, Frappe Error Log, and Unhandled Email. The hidden `custom_email_last_uid` is the per-account cursor. |
+| Agent reply or command is rejected | Ticket team/assignee/manager membership, then trusted Gmail `Authentication-Results`. Other providers are not trusted by default. |
+| Notification is missing | Open **Oneture Email Dispatch**, follow its Email Queue link, and inspect queue status/error. Do not equate `Queued` with `Sent`. |
+| Duplicate or uncertain delivery | Compare dispatch identity with the linked queue row. Review `Sending`/uncertain SMTP results before manual retry. |
+| Thread is broken | Inspect newest generated queue message's `Message-ID`, `In-Reply-To`, and `References`; existing Gmail conversations cannot be retrofitted. |
+| Hooks disappear after image rebuild | Recreate `configurator` with `compose up` (not `compose start`); check `sites/apps.txt` and that the Email Account controller is `oneture_email.mail.EmailAccount`. |
 
-`operations.py` contains operator-only bench utilities to check mailbox connectivity,
-send tagged emails using stored test-mailbox credentials, and read tagged messages
-with IMAP BODY.PEEK. They expose no HTTP methods and never return credentials. No
-separate test site or suite is used.
+## Build, deploy, and rollback
 
-Verified live through the configured Gmail accounts:
+- The normal Jenkins path builds the full v16 image with the root
+  [`Dockerfile.deployed`](../../Dockerfile.deployed). Keep backend, frontend,
+  WebSocket, workers, scheduler, and configurator on that same image.
+- `deployment/oneture_email/Dockerfile` plus `deploy.py` / `refresh.py` are a
+  manual extension-only path. They modify Compose differently; do not mix them
+  with a Jenkins-managed release without reviewing active image references.
+- The Jenkins deploy script can restore the previous release before migration.
+  Once `bench migrate` starts, rollback is manual; reverting an image does not
+  undo database migrations. Back up messages received since deployment before
+  any database restore.
+- Keep mailbox credentials and site data outside source control. See the
+  [deployment guide](../../DEPLOYED-SOURCE.md#jenkins-pipeline) for Jenkins
+  inputs and recovery steps.
 
-* An onboarding request with `Laptop Required: No` created the HR, HROps, and IT tasks,
-  created no laptop task, and completed through agent `#resolved` plus requester
-  `#close`.
-* Normal HR document, IT access, and DevOps Amazon resource requests were routed to their
-  teams, answered by email, resolved by the assigned agents, and closed by the requester.
-* An offboarding request created HR, HROps, DevOps, and IT child tickets. The attached
-  synthetic document was copied onto each child and arrived with all four assignment
-  emails. Each team resolved its task by email; the parent resolved after the last child
-  and closed after the requester sent `#close`.
-* A command-originated status notification gap was found and fixed: successful
-  `#resolved`, `#close`, and `#reopen` status changes now send a status email to
-  the requester without a duplicate email echoing the command. A cleanup lifecycle run
-  verified the requester received both `Resolved` and `Closed` messages in Gmail.
-* The scheduled mailbox poll processed requester and agent replies, including an
-  authenticated self-reply from the support mailbox. A tested SLA
-  warning was dispatched to the native email queue.
-* A concurrent intake check confirmed that the same message created one ticket.
+## Verification and limits
 
-These live checks cover the installed Helpdesk site and the configured Gmail accounts.
-The absconding variant and other mail providers have not been exercised yet; this does
-not establish behavior for every possible operator-configured workflow rule.
-
-Parent assignment emails to the HR/HROps requester are suppressed for employee
-workflows. Acknowledgement, workflow summary, departmental assignments, and status
-notifications remain enabled. Child changes still add parent activity comments;
-all completed children resolve the parent, which the requester can close.
-
-After rebuilding the extension image, recreate `configurator` with `compose up`,
-not just `compose start`: an old configurator container can rewrite `sites/apps.txt`
-without `oneture_email`, bypassing the extension despite its installed-app record.
-Verify the live Email Account controller is `oneture_email.mail.EmailAccount`.
-
-For normal email requests, an active enabled agent in CC is directly assigned and
-their team membership determines the ticket team, regardless of the recognized
-ticket type. Onboarding, offboarding, and absconding keep their configured
-departmental routing. Active support mailboxes are excluded from assignee matching;
-inactive legacy mailbox configurations do not prevent an active agent from being
-selected. Existing ticket routing and assignments are not recalculated.
+Live Gmail checks covered CC routing, requester/agent replies, `#resolved`,
+`#close`, status notifications, onboarding with a conditional laptop task,
+offboarding with attachment sharing, SLA warning dispatch, and concurrent intake
+of one message without duplicate tickets. `operations.py` contains bench-only
+verification utilities; there is no separate test site or isolated email test
+suite for this extension. Absconding and non-Gmail providers have not been
+verified.
 
 Disable `track_email_status` on the support Email Account to omit Frappe's remote
-tracking image from outgoing mail. SMTP Sent status remains available.
+tracking image while retaining SMTP Sent status.

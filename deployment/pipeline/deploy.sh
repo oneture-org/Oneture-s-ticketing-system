@@ -8,6 +8,15 @@ site=${HELPDESK_SITE:?Set HELPDESK_SITE to the Frappe site name}
 health_url=${HELPDESK_HEALTH_URL:?Set HELPDESK_HEALTH_URL to the site health endpoint}
 image=${1:?Provide the published image digest}
 previous_image_file=${2:-}
+backup_bucket=${BACKUP_S3_BUCKET:-}
+backup_region=${BACKUP_AWS_REGION:-}
+
+if [[ -n $backup_bucket || -n $backup_region ]]; then
+    if [[ -z $backup_bucket || -z $backup_region ]]; then
+        echo 'Set both BACKUP_S3_BUCKET and BACKUP_AWS_REGION, or leave both unset.' >&2
+        exit 1
+    fi
+fi
 
 if [[ $compose_file != /* || ! -f $compose_file ]]; then
     echo 'HELPDESK_COMPOSE_FILE must be the absolute path to an existing Compose file.' >&2
@@ -171,6 +180,11 @@ draft=$(mktemp "$release_file.XXXXXX")
     done
 } > "$draft"
 "${compose[@]}" -f "$draft" config --quiet
+
+if [[ -n $backup_bucket ]]; then
+    "${current[@]}" exec -T backend bench --site "$site" set-config backup_s3_bucket "$backup_bucket"
+    "${current[@]}" exec -T backend bench --site "$site" set-config backup_aws_region "$backup_region"
+fi
 
 maintenance=1
 "${current[@]}" exec -T backend bench --site "$site" set-maintenance-mode on

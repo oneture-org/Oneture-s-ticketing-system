@@ -27,6 +27,10 @@ doc_events = {
 }
 
 scheduler_events = {
-    "cron": {"* * * * *": ["oneture_email.notifications.flush_dispatches"]},
+    "cron": {
+        "* * * * *": ["oneture_email.notifications.flush_dispatches"],
+        "0 2 * * *": ["oneture_email.backup.daily_backup"],
+        "0 3 * * *": ["oneture_email.ticket_report.daily_report"],
+    },
     "hourly": ["oneture_email.notifications.sla_warnings"],
 }

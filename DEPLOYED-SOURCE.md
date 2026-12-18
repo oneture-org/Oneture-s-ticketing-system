@@ -55,8 +55,9 @@ manifest in ECR. It verifies the release digest before removing the CI tag.
 Builds that skip deployment or fail before promotion keep their CI tags.
 For promotion, the agent's ECR role needs `ecr:BatchGetImage`, `ecr:PutImage`,
 and `ecr:BatchDeleteImage` on the repository alongside its existing push and
-pull permissions. If promotion fails after deployment, check the live digest
-and finish tagging it before applying a lifecycle policy that expires its CI tag.
+pull permissions. Promotion happens before the application reopens. A failed promotion triggers
+rollback and an attempt to remove any partially created release tag. Retain
+several successful release images in ECR for recovery.
 
 The deployment agent needs read access to the base Compose file and write
 access beside it for the release override and lock. Under **Manage Jenkins →
@@ -97,18 +98,36 @@ the public port that proxies `/socket.io`. The image build otherwise uses
 `9000`. The temporary build setting is removed from the Frappe config before
 the image is finalized.
 
-The deploy script pulls the image, enables maintenance mode, stops the workers
-and scheduler, and backs up the database. It saves the previous release
-override, writes the new one alongside the base file, reapplies the configurator,
-and updates the backend before running `bench migrate`. It reuses the existing
-database and site volumes.
+The pipeline is split by responsibility:
 
-If any step fails before migration starts, the script restores the previous
-release override, recreates the old configurator and services, and clears
-maintenance mode only after the health check passes. If recovery fails, it
-reports the saved release snapshot and does not intentionally reopen an
-unhealthy site. Once migration starts, automatic rollback is not attempted;
-inspect migration failures while the site is in maintenance mode. Recovery for
-restart or health-check failures after migration is not automated yet. Reverting
-the image alone will not undo a migration. For later manual Compose operations,
-use the base file together with the generated `*.release.yml` override.
+- `publish.sh` builds and publishes the candidate image.
+- `deploy.sh` coordinates preparation, backup, migration, verification and promotion under a single deployment lock.
+- `rollback.sh` restores the previous release using the persisted deployment phase.
+- `promote.sh` manages ECR CI and release tags.
+- `runtime.sh` contains the shared Compose and health commands; `site_operations.py` handles Frappe queue and configuration operations.
+
+The deploy script records the live image digest and confirms the prior release
+is healthy before changing it. It takes a deployment lock, enables maintenance,
+stops the scheduler and ingress, drains the queues and suspends RQ. It then
+saves the complete MariaDB database, site configuration and attachments to a
+private recovery directory alongside the Compose file. The MariaDB container
+must have its existing root password configured through `MYSQL_ROOT_PASSWORD`
+or `MARIADB_ROOT_PASSWORD`; credentials stay inside the container.
+
+The script starts the candidate and runs `bench migrate`. HTTP and container
+checks run with Frappe in read-only maintenance mode and RQ still suspended.
+Release promotion is part of this operation. If migration, startup, health or
+promotion fails, the script restores the previous image digest, restores the
+pre-migration database and files if migration started, discards jobs created
+by that migration, and checks the restored application before reopening it.
+A failed build remains failed even when rollback succeeds.
+
+The final reopening is the commit boundary. Once writes or background jobs
+can resume, automatic restoration of the old database could discard new
+requests. The script retries reopening and retains the recovery snapshot if
+it cannot finish. An interrupted process or unsuccessful rollback leaves the
+private `*.release.yml.recovery` directory and blocks later deployments until
+an operator resolves recovery. The snapshot includes the previous digest,
+release override, database, files and phase information. It is removed after
+a successful deployment or verified rollback. Keep the base Compose file and
+its generated `*.release.yml` override together for manual operations.

@@ -32,12 +32,13 @@ pipeline {
             }
         }
 
-        stage('Deploy') {
+        stage('Deploy, verify and promote') {
             when {
                 expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
             }
             steps {
                 sh 'rm -f previous-helpdesk-image.txt'
+                // Keep deployment, promotion and rollback under one host lock.
                 sh 'bash deployment/pipeline/deploy.sh "$(cat helpdesk-image.txt)" previous-helpdesk-image.txt'
             }
             post {
@@ -46,17 +47,5 @@ pipeline {
                 }
             }
         }
-
-        stage('Promote release') {
-            when {
-                expression { params.DEPLOY || env.HELPDESK_AUTO_DEPLOY == 'true' }
-            }
-            steps {
-                retry(2) {
-                    sh 'bash deployment/pipeline/promote.sh "$(cat helpdesk-image.txt)"'
-                }
-            }
-        }
-
     }
 }

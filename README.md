@@ -122,12 +122,13 @@ and release procedures are maintained on the deployment host and documented in
 [DEPLOYED-SOURCE.md](DEPLOYED-SOURCE.md).
 
 Jenkins builds and publishes a digest-addressed image to the private registry.
-When deployment is enabled, it takes the site into maintenance mode, stops
-workers and scheduler, makes a database backup, applies the new image, migrates,
-restarts services, and checks health before promoting the image tag. A failure
-before migration can restore the previous release automatically. Once migration
-starts, rollback is manual: reverting an image alone does not undo database
-migrations. Caddy has its own Compose files and persistent certificate data.
+When deployment is enabled, it records the running image, drains background jobs,
+blocks writes, and saves the database, site configuration and attachments. It
+migrates the candidate, checks health in read-only maintenance mode and promotes
+the image before reopening the application. A failure before reopening restores
+the previous image and, if migration began, the database and files. Unfinished
+recovery snapshots block subsequent deployments until inspected. Caddy has its
+own Compose files and persistent certificate data.
 
 Do not put site databases, mailbox credentials, customer messages, attachments,
 or private site configuration in this source tree. Keep mailbox/routing settings

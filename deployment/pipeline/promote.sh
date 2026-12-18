@@ -26,6 +26,23 @@ tag_digest() {
 
 ci_digest=$(tag_digest "$ci_tag")
 release_digest=$(tag_digest "$release_tag")
+# Reverse a partial promotion only after the application has been restored.
+if [[ ${2:-} == --undo ]]; then
+    if [[ $release_digest == ImageNotFound ]]; then exit 0; fi
+    [[ $release_digest == "$digest" ]]
+    if [[ $ci_digest == ImageNotFound ]]; then
+        manifest=$(aws ecr batch-get-image "${ecr_options[@]}" --image-ids "imageDigest=$digest" \
+            --query 'images[0].imageManifest' --output text)
+        [[ -n $manifest && $manifest != None ]]
+        aws ecr put-image "${ecr_options[@]}" --image-tag "$ci_tag" \
+            --image-digest "$digest" --image-manifest "$manifest" >/dev/null
+    fi
+    [[ $(tag_digest "$ci_tag") == "$digest" ]]
+    aws ecr batch-delete-image "${ecr_options[@]}" --image-ids "imageTag=$release_tag" >/dev/null
+    [[ $(tag_digest "$release_tag") == ImageNotFound ]]
+    exit 0
+fi
+
 if [[ $ci_digest == ImageNotFound && $release_digest == "$digest" ]]; then
     printf 'Release already recorded as %s:%s (%s)\n' "$repository" "$release_tag" "$digest"
     exit 0

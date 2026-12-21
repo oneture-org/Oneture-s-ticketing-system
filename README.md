@@ -15,35 +15,32 @@ in [DEPLOYED-SOURCE.md](DEPLOYED-SOURCE.md).
 
 ![Oneture Helpdesk system architecture](docs/diagrams/oneture-helpdesk-architecture.png)
 
-[Open the editable Excalidraw source](docs/diagrams/oneture-helpdesk-architecture.excalidraw).
+The platform diagram shows the public entry points, production services, mailbox,
+configuration surfaces, and release path. Caddy terminates HTTPS in a separate
+Compose project; Jenkins updates the Helpdesk application stack but leaves Caddy
+and its certificate data alone.
 
-Caddy terminates HTTPS and proxies to the Helpdesk frontend. The frontend routes
-requests to Frappe and the WebSocket service. Caddy runs as a separate Compose
-project: Jenkins application releases do not update or restart it. The app stack
-uses Frappe's MariaDB, Redis, workers, and scheduler; Frappe's Email Account and
-Email Queue handle the mailbox connection and SMTP delivery.
+## Request workflow
 
-## Main request flows
+![Oneture Helpdesk request and resolution flow](docs/diagrams/oneture-helpdesk-workflow.png)
 
-### Email request
+Email requests use Frappe's mailbox pull and Oneture's identity, field, and
+routing rules. Desk and portal tickets enter Helpdesk directly. HR/HROps
+onboarding, offboarding, and absconding requests can create departmental child
+tickets; all children must resolve before the parent can resolve.
 
-1. An employee emails the support mailbox and may CC the agent they want to own
-   the request.
-2. Frappe polls the support mailbox every two minutes. The Oneture Email app
-   identifies a new request or matches a reply to an existing ticket, then
-   parses supported request fields and routes the ticket.
-3. The app stores the email as a ticket Communication and creates idempotent
-   notification dispatch records. Frappe's Email Queue sends notifications and
-   owns SMTP delivery retries.
-4. Replies remain on the ticket conversation. A requester reply reopens a
-   Resolved ticket; Closed tickets are final.
+## Configuration at a glance
 
-### Employee lifecycle request
+| Change | Configure in UI | Change code or deployment |
+| --- | --- | --- |
+| Mailbox transport | Frappe **Email Account**: IMAP/SMTP endpoints and credentials | Mail-provider trust support or transport behavior requires code and a release. |
+| Ticket routing and employee tasks | **Oneture Email Settings**: mailbox, enabled flag, intake cutoff, defaults, routes, task map, acknowledgement, SLA warning window | Routing precedence, task creation rules, and parent/child status behavior are code-owned. |
+| Teams and ticket catalog | Helpdesk Desk: teams, members, ticket types, priorities, roles, and branding | Email field aliases and app-owned schema/validation require code changes. |
+| Email policy | — | Sender authentication, command permissions, accepted commands, threading, dispatch retries, and schedule logic are code-owned. |
+| Production release | — | Jenkins/ECR inputs, Compose/site values, Caddy host routes, and `oneture_ticket_sender_domain` are managed in protected deployment/site configuration. |
 
-An authenticated HR/HROps onboarding, offboarding, or absconding email can create
-departmental child tickets from the task rules in Oneture Email Settings. Each
-team works its own ticket thread. The parent resolves after every child reaches
-the Resolved status category, then the requester can close it.
+See the [Oneture Email guide](deployment/oneture_email/README.md) for every
+email setting, its effect, and the code modules that implement the behavior.
 
 ## Ticket commands
 

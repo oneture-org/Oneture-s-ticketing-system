@@ -8,17 +8,18 @@ charge of mailbox transport, ticket records, the Email Queue, and SMTP delivery.
 
 ![Oneture Email architecture](../../docs/diagrams/oneture-email-architecture.png)
 
-[Open the editable Excalidraw source](../../docs/diagrams/oneture-email-architecture.excalidraw).
-
 The diagram follows an email from the support mailbox through Frappe and the
 Oneture hooks, then through ticket policy, workflow creation, and the outbound
 dispatch and threading path.
 
-### Requester view
+### Request and resolution workflow
 
-![Gmail ticket user flow](../../docs/diagrams/oneture-email-user-flow.png)
+![Oneture Email request processing and ticket outcomes](../../docs/diagrams/oneture-email-workflow.png)
 
-[Open the editable requester-flow source](../../docs/diagrams/oneture-email-user-flow.excalidraw).
+The diagram separates new mail, replies to an existing ticket, and HR/HROps
+task fan-out. Only new-ticket mail goes through the configured sender-domain and
+Gmail DMARC gate; replies are matched to their ticket before reply/command policy
+is applied.
 
 ## Ownership and cadence
 
@@ -53,6 +54,18 @@ Manage these values in **Oneture Email Settings** (`/app/oneture-email-settings`
 
 Settings validation rejects empty/duplicate routes, preferred agents outside the
 selected team, duplicate task keys, and conditions missing either key or value.
+
+### Where to change behavior
+
+| Change | Control surface | Notes |
+| --- | --- | --- |
+| Mail servers and credentials | Frappe **Email Account** | Credentials stay in site data, never source control. |
+| Enable intake, mailbox, cutoff, defaults, acknowledgements, SLA window | **Oneture Email Settings** | System Manager UI at `/app/oneture-email-settings`. |
+| Ticket type / recipient routing | **Routing rules** table | Choose team and optional preferred agent. |
+| Onboarding / offboarding / absconding tasks | **Departmental workflow tasks** table | Choose team/type/subject, condition, included fields, and attachment sharing. |
+| Teams, agents, ticket types, priorities | Helpdesk Desk | Routing rows reference these standard records. |
+| Sender domain | Protected site config: `oneture_ticket_sender_domain` | Defaults to `oneture.com`; not a Desk field. |
+| Sender trust, command roles, field-label aliases, routing precedence, workflow lifecycle, threading, and scheduler policy | `oneture_email` code + release | These behaviors are not changed by editing route/task rows. Another mail provider needs reviewed authentication code. |
 
 ## Identity, trust, and commands
 
